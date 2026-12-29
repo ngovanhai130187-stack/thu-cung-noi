@@ -71,4 +71,3 @@ APK nằm ở `app/build/outputs/apk/release/app-release.apk`, ký bằng khóa 
 - Nghe tiếng Việt cần điện thoại có dịch vụ nhận giọng nói, ví dụ ứng dụng Google.
 - Android không cho ứng dụng biết ngón tay chạm ở đâu trong ứng dụng khác, chỉ biết lúc nào có chạm. Vì vậy con vật không tự đuổi theo ngón tay; muốn dẫn nó đi thì kéo chấm laser hoặc ném đồ chơi.
 - Chỗ con vật đang đứng nhận chạm thay cho ứng dụng bên dưới. Kéo nó sang chỗ khác khi cần bấm vào đó.
-- Vài ứng dụng ngân hàng và màn hình bảo mật của hệ thống tự ẩn mọi cửa sổ nổi.
