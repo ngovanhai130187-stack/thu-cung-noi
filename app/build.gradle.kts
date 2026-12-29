@@ -4,7 +4,7 @@ plugins {
 }
 
 // Muốn phát hành bản mới thì tăng số này rồi đẩy lên nhánh main.
-val appVersion = "2.0.0"
+val appVersion = "2.1.0"
 
 android {
     namespace = "vn.thucungnoi.app"
@@ -59,4 +59,5 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }

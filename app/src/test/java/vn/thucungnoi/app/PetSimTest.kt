@@ -49,8 +49,8 @@ class PetSimTest {
 
     @Test fun lureAppearsWhenIdleAndVanishesOnTouch() {
         val s = world(Species.CAT, Species.PIG); s.lureOn = true
-        s.screenTouched(); s.run(14f); assertNull(s.lure)
-        s.run(3f); assertTrue(s.lure != null)
+        s.screenTouched(); s.run(4.8f); assertNull(s.lure)
+        s.run(0.5f); assertTrue(s.lure != null)
         s.screenTouched(); assertNull(s.lure)
         s.run(1f); assertTrue(s.pets.all { it.act == Act.SIT })
     }
@@ -130,6 +130,32 @@ class PetSimTest {
         p.hold(100f, 100f); assertEquals(100f, p.x, 0.01f)
         p.release(shaken = true); assertEquals(Act.DIZZY, p.act)
         s.run(3.2f); assertEquals(Act.SIT, p.act)
+    }
+
+    @Test fun weatherComesInSpellsAndStopsOnTouch() {
+        val s = world(); s.screenTouched(); s.run(4.9f); assertEquals(0f, s.weather, 0f)
+        s.run(3f); assertEquals(1f, s.weather, 0.01f)
+        s.run(20f); assertEquals(0f, s.weather, 0f)
+        s.run(25f); assertTrue(s.weather > 0f)
+        s.screenTouched(); assertEquals(0f, s.weather, 0f)
+    }
+
+    @Test fun calledPetStopsRunningThenFetchesTheApp() {
+        val s = world(Species.CAT, Species.DOG, Species.BIRD); s.energy = Energy.PLAYFUL
+        s.startLap(s.pets[0]); s.run(2f)
+        val far = s.pets.maxBy { hypot(it.x - 200f, it.y - 300f) }
+        s.listen(far); val x = far.x; val y = far.y
+        s.run(8f) { assertEquals(Act.SIT, far.act) }
+        assertEquals(x, far.x, 0.01f); assertEquals(y, far.y, 0.01f); assertNull(s.lure)
+        var pressed = 0
+        // Con được gọi là con đi mở, dù con khác ở gần hơn.
+        s.sendTo(200f, 300f) { pressed++ }; assertTrue(s.errand!!.runner === far)
+        s.run(6f); assertEquals(1, pressed); assertNull(s.listener)
+    }
+
+    @Test fun listeningWakesThemUpAndNeverSticks() {
+        val s = world(); s.chooseHouse(House.BARN); s.callHome(); s.run(10f); assertEquals(1, s.inside)
+        s.listen(); assertEquals(0, s.inside); s.run(46f); assertNull(s.listener)
     }
 
     @Test fun countAddsAndRemovesPets() {

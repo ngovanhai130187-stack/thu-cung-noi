@@ -1,5 +1,6 @@
 package vn.thucungnoi.app
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
@@ -27,6 +29,9 @@ class PetService : Service() {
     private var overlay: PetOverlay? = null
     private var hidden = false
     private var screenOn = true
+    /** Hệ thống đã cho dịch vụ này dùng micro khi ứng dụng không mở. */
+    private var micReady = false
+    private val talker by lazy { Talker(this) { overlay } }
 
     private val onSettings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         apply()
@@ -72,33 +77,53 @@ class PetService : Service() {
             ACTION_TOGGLE -> hidden = !hidden
             ACTION_QUIT -> settings.update { it.copy(enabled = false) }
         }
-        startForeground(NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        goForeground()
+        talker.retryWake()
         apply()
         return START_STICKY
+    }
+
+    /** Micro chỉ được cấp cho dịch vụ khi ứng dụng đang mở, nên sau khi khởi động lại máy phải mở ứng dụng một lần. */
+    private fun goForeground() {
+        val plain = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        val wanted = settings.load().let { it.wake && it.enabled } && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        micReady = wanted
+        if (wanted) try {
+            startForeground(NOTE_ID, notification(), plain or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            return
+        } catch (e: SecurityException) {
+            micReady = false
+            Log.i(TAG, "Chưa được dùng micro ở nền: ${e.message}")
+        }
+        startForeground(NOTE_ID, notification(), plain)
     }
 
     private fun apply() {
         val config = settings.load()
         if (!config.enabled || !Settings.canDrawOverlays(this)) {
             removeOverlay()
+            talk(config)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
         }
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (hidden || landscape && config.hideLandscape) { removeOverlay(); return }
+        if (hidden || landscape && config.hideLandscape) { removeOverlay(); talk(config); return }
         val current = overlay
-        if (current != null) { current.apply(config); current.setPaused(!screenOn); return }
+        if (current != null) { current.apply(config); current.setPaused(!screenOn); talk(config); return }
         val next = PetOverlay(windowContext, config) { startActivity(ListenActivity.intent(this)) }
         try {
             next.show()
             overlay = next
             next.setPaused(!screenOn)
+            talk(config)
         } catch (e: WindowManager.BadTokenException) {
             Log.w(TAG, "Hệ thống không cho vẽ nổi", e)
             next.remove()
         }
     }
+
+    private fun talk(config: PetConfig) = talker.apply(config, overlay != null && screenOn && config.enabled, micReady)
 
     private fun removeOverlay() { overlay?.remove(); overlay = null }
 
@@ -113,6 +138,7 @@ class PetService : Service() {
         if (running === this) running = null
         settings.unlisten(onSettings)
         unregisterReceiver(receiver)
+        talker.close()
         removeOverlay()
         super.onDestroy()
     }
@@ -125,7 +151,13 @@ class PetService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (hidden) "$who đang trốn" else "$who đang chơi trên màn hình")
-            .setContentText("Bấm đúp vào con vật rồi đọc tên ứng dụng muốn mở")
+            .setContentText(
+                when {
+                    config.wake && micReady -> "Đang đợi bạn gọi, ví dụ: ${config.members.first().let { it.name.ifBlank { it.species.label } }} ơi, mở YouTube"
+                    config.wake -> "Mở ứng dụng một lần để bật lại nghe từ khóa"
+                    else -> "Bấm đúp vào con vật rồi đọc tên ứng dụng muốn mở"
+                },
+            )
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Gọi ứng dụng", call).build())
@@ -143,6 +175,9 @@ class PetService : Service() {
     }
 
     fun fetch(icon: android.graphics.drawable.Drawable, onPress: () -> Unit) = overlay?.fetch(icon, onPress) ?: false
+    /** Màn nghe mở ra hoặc đóng lại. */
+    fun listen(open: Boolean) { talker.listenScreen(open); if (open) overlay?.listen() else overlay?.stopListening() }
+    fun answer(topic: Topic) = overlay != null && screenOn.also { if (it) talker.answer(topic) }
     fun callHome() { overlay?.callHome() }
     fun letOut() { overlay?.letOut() }
 

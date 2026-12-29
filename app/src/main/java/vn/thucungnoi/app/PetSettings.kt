@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-data class Member(val species: Species, val coat: Int = 0, val name: String = "") {
+data class Member(val species: Species, val coat: Int = 0, val name: String = "", val weather: Weather = species.weather) {
     val style get() = species.coats[coat.coerceIn(species.coats.indices)]
 }
 
@@ -22,6 +22,14 @@ data class PetConfig(
     val sound: Boolean = true,
     val hideLandscape: Boolean = true,
     val startOnBoot: Boolean = false,
+    /** Nghe liên tục để đợi từ khóa. Tắt sẵn vì tốn pin và dùng micro suốt lúc màn hình sáng. */
+    val wake: Boolean = false,
+    /** Từ khóa tự đặt, dùng thêm bên cạnh tên con vật. */
+    val keyword: String = "",
+    val talk: Boolean = true,
+    val voice: Boolean = true,
+    /** Nơi xem thời tiết, do người dùng gõ. */
+    val place: String = "",
 ) {
     val members get() = all.filter { it.species in flock }
     fun member(s: Species) = all.first { it.species == s }
@@ -51,6 +59,7 @@ class PetSettings(context: Context) {
                     s,
                     prefs.getInt("coat_${s.name}", if (was) prefs.getInt("coat", 0) else 0),
                     prefs.getString("name_${s.name}", null) ?: if (was) prefs.getString("name", "").orEmpty() else "",
+                    enumOr(prefs.getString("weather_${s.name}", null), s.weather),
                 )
             },
             flock = flock?.takeIf { it.isNotEmpty() } ?: old?.let { setOf(it) } ?: d.flock,
@@ -63,6 +72,11 @@ class PetSettings(context: Context) {
             sound = prefs.getBoolean("sound", d.sound),
             hideLandscape = prefs.getBoolean("hideLandscape", d.hideLandscape),
             startOnBoot = prefs.getBoolean("startOnBoot", d.startOnBoot),
+            wake = prefs.getBoolean("wake", d.wake),
+            keyword = prefs.getString("keyword", null).orEmpty(),
+            talk = prefs.getBoolean("talk", d.talk),
+            voice = prefs.getBoolean("voice", d.voice),
+            place = prefs.getString("place", null).orEmpty(),
         )
     }
 
@@ -71,7 +85,7 @@ class PetSettings(context: Context) {
         prefs.edit {
             putBoolean("enabled", c.enabled)
             putString("flock", c.flock.joinToString(",") { it.name })
-            c.all.forEach { putInt("coat_${it.species.name}", it.coat); putString("name_${it.species.name}", it.name) }
+            c.all.forEach { putInt("coat_${it.species.name}", it.coat); putString("name_${it.species.name}", it.name); putString("weather_${it.species.name}", it.weather.name) }
             putBoolean("showName", c.showName)
             putFloat("size", c.size)
             putString("energy", c.energy.name)
@@ -81,6 +95,11 @@ class PetSettings(context: Context) {
             putBoolean("sound", c.sound)
             putBoolean("hideLandscape", c.hideLandscape)
             putBoolean("startOnBoot", c.startOnBoot)
+            putBoolean("wake", c.wake)
+            putString("keyword", c.keyword)
+            putBoolean("talk", c.talk)
+            putBoolean("voice", c.voice)
+            putString("place", c.place)
         }
         return c
     }

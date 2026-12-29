@@ -5,11 +5,16 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Chỉ dùng khi người dùng bật nghe từ khóa. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Chỉ dùng khi người dùng gọi con vật đi mở ứng dụng. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Cố ý không xin quyền Internet, Trợ năng hay đọc nội dung màn hình. -->
+    <!-- Để tải bản mới từ GitHub và xem thời tiết ở nơi người dùng chọn. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Cố ý không xin quyền Trợ năng hay đọc nội dung màn hình. -->
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
@@ -22,6 +27,9 @@
         </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -54,7 +62,7 @@
         <service
             android:name=".PetService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows an animated pet in a small overlay window for as long as the user keeps it turned on" />

@@ -43,7 +43,7 @@ class StageView(context: Context) : FrameLayout(context) {
             last = now
             val items = ArrayList<Placed>()
             if (config.house != House.NONE) items += placedHouse(config.house, 0, world.clock, width - 78 * dp, height * 0.5f, 72 * dp)
-            world.pets.sortedBy { it.y }.forEach { items += placedPet(it, config.member(it.species).style, it.x * dp, it.y * dp, world.size * dp) }
+            world.pets.sortedBy { it.y }.forEach { items += placedPet(it, config.member(it.species), 1f, it.x * dp, it.y * dp, world.size * dp) }
             model.show(items)
             top.invalidate()
             Choreographer.getInstance().postFrameCallback(this)

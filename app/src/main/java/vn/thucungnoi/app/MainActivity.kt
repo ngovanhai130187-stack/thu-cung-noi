@@ -2,6 +2,7 @@ package vn.thucungnoi.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,9 +32,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,12 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -69,6 +75,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var settings: PetSettings
     private var config by mutableStateOf(PetConfig())
     private var canDraw by mutableStateOf(false)
+    private var wakeAfterMic = false
+    private var micAllowed by mutableStateOf(false)
+    private val updater by lazy { Updater.of(this) }
     /** Người dùng đã bấm bật và đang đi cấp quyền; quay lại là bật luôn. */
     private var pendingStart = false
 
@@ -89,13 +98,23 @@ class MainActivity : ComponentActivity() {
                         turn(on)
                     },
                     onAskOverlay = ::askOverlay,
-                    onListen = { startActivity(ListenActivity.intent(this)) },
+                    onListen = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                    onWake = ::wake,
                     onReleases = { startActivity(Intent(Intent.ACTION_VIEW, RELEASES.toUri())) },
-                    version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+                    updater = updater,
+                    micAllowed = micAllowed,
                     onAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri())) },
                 )
             }
         }
+    }
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        micAllowed = ok
+        if (ok && wakeAfterMic) wake(true)
+        wakeAfterMic = false
+        // Đã từ chối hẳn thì hệ thống không hỏi nữa, phải mở trang quyền.
+        if (!ok && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri()))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -108,10 +127,19 @@ class MainActivity : ComponentActivity() {
         // Có thể vừa bị tắt từ thông báo, nên luôn đọc lại.
         config = settings.load()
         canDraw = Settings.canDrawOverlays(this)
+        micAllowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        updater.check(quiet = true)
         if (canDraw && pendingStart) turn(true) else if (canDraw && config.enabled) PetService.start(this)
     }
 
     private fun change(next: PetConfig) { config = settings.update { next } }
+
+    private fun wake(on: Boolean) {
+        if (on && !micAllowed) { wakeAfterMic = true; askMic.launch(Manifest.permission.RECORD_AUDIO); return }
+        change(config.copy(wake = on))
+        // Gọi lại lúc ứng dụng đang mở để dịch vụ được cấp micro.
+        if (config.enabled && canDraw) PetService.start(this)
+    }
 
     private fun turn(on: Boolean) {
         if (on && !canDraw) { pendingStart = true; askOverlay(); return }
@@ -159,8 +187,10 @@ private fun SettingsScreen(
     onAskOverlay: () -> Unit,
     onAppInfo: () -> Unit,
     onListen: () -> Unit,
+    onWake: (Boolean) -> Unit,
     onReleases: () -> Unit,
-    version: String,
+    updater: Updater,
+    micAllowed: Boolean,
 ) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -169,6 +199,7 @@ private fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Text("Thú Cưng Nổi", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                UpdateBanner(updater)
                 Stage(config)
                 SwitchRow("Cho ra màn hình", "Cả đàn chạy trên mọi ứng dụng", config.enabled && canDraw, onToggle)
                 if (!canDraw) PermissionNote(onAskOverlay, onAppInfo)
@@ -202,9 +233,31 @@ private fun SettingsScreen(
                 }
 
                 Section("Gọi mở ứng dụng") {
-                    Note("Bấm đúp vào một con vật, hoặc bấm Gọi ứng dụng trên thông báo, rồi đọc tên ứng dụng. Con gần nhất sẽ chạy tới bấm mở. Nói “về chuồng” hay “ra chơi” để gọi cả đàn.")
-                    Note("Giọng nói do dịch vụ nhận giọng nói của điện thoại xử lý, có thể gửi qua mạng tùy máy. Micro chỉ bật lúc bạn gọi.")
-                    OutlinedButton(onListen) { Text("Thử gọi") }
+                    Note("Bấm đúp vào một con vật, hoặc bấm Gọi ứng dụng trên thông báo, rồi đọc tên ứng dụng. Nghe ra tên ứng dụng hay trang cài đặt (Wi-Fi, Bluetooth, âm thanh…) là nó chạy đi mở liền; bạn ngừng nói khoảng 2 giây thì nó cũng thôi nghe. Nói “về chuồng” hay “ra chơi” để gọi cả đàn.")
+                    Note("Giọng nói do dịch vụ nhận giọng nói của điện thoại xử lý, có thể gửi qua mạng tùy máy. Nếu không bật nghe từ khóa, micro chỉ mở lúc bạn gọi.")
+                    SwitchRow("Nghe từ khóa", "Gọi “${config.members.first().let { it.name.ifBlank { it.species.label } }} ơi, mở YouTube” mà không cần chạm", config.wake && micAllowed) { onWake(it) }
+                    if (config.wake && micAllowed) {
+                        var word by remember { mutableStateOf(config.keyword) }
+                        OutlinedTextField(word, { word = it.take(24); onChange(config.copy(keyword = word)) }, Modifier.fillMaxWidth(), label = { Text("Từ khóa riêng (không bắt buộc)") }, singleLine = true)
+                        Note("Gọi tên hoặc loài của con đang hiển thị kèm “ơi”, hay từ khóa riêng. Có thể nói liền một câu, hoặc gọi trước, đợi nó dừng lại rồi nói. Cũng hỏi được: “Mèo ơi, pin còn bao nhiêu?”")
+                        Note("Khi bật, micro nghe suốt lúc màn hình sáng nên tốn pin hơn, và một số máy kêu bíp mỗi lượt nghe. Lời nói do dịch vụ giọng nói của máy xử lý. Tự tạm dừng khi có cuộc gọi, nhạc hoặc phim.")
+                    }
+                    // Đã cho phép micro thì không cần nút nào nữa, gọi thẳng con vật.
+                    if (!micAllowed) OutlinedButton(onListen) { Text("Cho phép micro") }
+                }
+
+                Section("Trò chuyện") {
+                    SwitchRow("Đôi lúc nói chuyện", "Báo phần trăm pin, ngày giờ và thời tiết", config.talk) { onChange(config.copy(talk = it)) }
+                    if (config.talk) {
+                        SwitchRow("Đọc thành tiếng", "Máy để im lặng hoặc đang phát nhạc thì chỉ hiện chữ", config.voice) { onChange(config.copy(voice = it)) }
+                        var place by remember { mutableStateOf(config.place) }
+                        OutlinedTextField(
+                            place, { place = it.take(40) }, Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && place.trim() != config.place) onChange(config.copy(place = place.trim())) },
+                            label = { Text("Nơi xem thời tiết") }, placeholder = { Text("Ví dụ: Hà Nội") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { onChange(config.copy(place = place.trim())); defaultKeyboardAction(ImeAction.Done) },
+                        )
+                        Note("Tên nơi này được gửi tới Open-Meteo.com để lấy dữ liệu thời tiết. Để trống thì không gửi gì và con vật không nói về thời tiết.")
+                    }
                 }
 
                 Section("Chuồng") {
@@ -233,9 +286,9 @@ private fun SettingsScreen(
                     )
                 }
 
-                Section("Đồ dụ khi máy rảnh") {
+                Section("Khi máy rảnh") {
                     SwitchRow("Tự thả đồ dụ", "Cá, xương, cà rốt, bánh quy, sâu hay bướm hiện ra khi không ai chạm màn hình", config.lure) { onChange(config.copy(lure = it)) }
-                    Note("Đồ dụ hiện sau khoảng 15 giây không chạm và biến mất ngay khi bạn chạm lại. Đang bật đồ chơi thì không thả đồ dụ.")
+                    Note("Sau 5 giây không chạm, đồ dụ hiện ra và mỗi con có thời tiết riêng quanh mình. Chạm lại là biến mất ngay. Đang bật đồ chơi thì không thả đồ dụ.")
                 }
 
                 Section("Tính nết") {
@@ -258,18 +311,56 @@ private fun SettingsScreen(
                     Hint("Đổi âm lượng", "nó nghe thấy và lên tiếng")
                 }
                 Section("Cập nhật") {
-                    Text(
-                        "Bạn đang dùng bản $version. Trang tải mở trong trình duyệt; có bản mới hơn thì tải về và cài đè, cài đặt vẫn giữ nguyên.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Note(
+                        when (val u = updater.state) {
+                            UpdateState.Checking -> "Đang xem bản mới…"
+                            UpdateState.UpToDate -> "Bạn đang dùng bản ${updater.current}, mới nhất."
+                            is UpdateState.Ready -> "Bạn đang dùng bản ${updater.current}. Đã có bản ${u.version}."
+                            is UpdateState.Failed -> "Bạn đang dùng bản ${updater.current}. ${u.why}"
+                            else -> "Bạn đang dùng bản ${updater.current}. Ứng dụng tự xem bản mới mỗi khi bạn mở nó."
+                        },
                     )
-                    OutlinedButton(onReleases) { Text("Xem bản mới nhất") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton({ updater.check(quiet = false) }, enabled = updater.state != UpdateState.Checking) { Text("Kiểm tra bản mới") }
+                        TextButton(onReleases) { Text("Mở trang tải") }
+                    }
                 }
                 Text(
-                    "Ứng dụng không có quyền Internet và không đọc được nội dung màn hình. Ứng dụng chỉ xem tên các app đã cài để mở theo lời bạn.",
+                    "Ứng dụng chỉ dùng mạng để tải bản mới từ GitHub và xem thời tiết ở nơi bạn gõ. Ứng dụng không đọc được nội dung màn hình. Ứng dụng chỉ xem tên các app đã cài để mở theo lời bạn.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** Chỉ hiện khi có bản mới hoặc đang cập nhật dở. */
+@Composable
+private fun UpdateBanner(updater: Updater) {
+    val u = updater.state
+    val version = when (u) {
+        is UpdateState.Ready -> u.version
+        is UpdateState.Downloading -> u.version
+        is UpdateState.Installing -> u.version
+        is UpdateState.Failed -> u.version
+        else -> null
+    } ?: return
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Đã có bản $version", fontWeight = FontWeight.SemiBold)
+        when (u) {
+            is UpdateState.Downloading -> {
+                Text("Đang tải ${(u.done * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                LinearProgressIndicator({ u.done }, Modifier.fillMaxWidth())
+            }
+            is UpdateState.Installing -> Text("Bấm Cập nhật trong hộp thoại của Android để cài.", style = MaterialTheme.typography.bodyMedium)
+            else -> {
+                Text((u as? UpdateState.Failed)?.why ?: "Cài đè lên bản cũ, mọi lựa chọn vẫn giữ nguyên.", style = MaterialTheme.typography.bodyMedium)
+                Button({ updater.install(version) }) { Text("Cập nhật ngay") }
             }
         }
     }
@@ -379,6 +470,10 @@ private fun MemberRow(member: Member, onChange: (Member) -> Unit) {
                     Text(coat.label, style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Note("Thời tiết")
+            Weather.entries.forEach { w -> FilterChip(member.weather == w, { onChange(member.copy(weather = w)) }, { Text(w.label) }) }
         }
     }
 }

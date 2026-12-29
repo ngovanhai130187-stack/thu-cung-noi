@@ -32,7 +32,7 @@ object Models {
         when (sim.species) {
             Species.PENGUIN -> penguin(r, sim, coat, t)
             Species.CRAB -> crab(r, sim, coat, t)
-            Species.DUCK, Species.BIRD -> fowl(r, sim, coat, t)
+            Species.DUCK, Species.BIRD, Species.CHICKEN -> fowl(r, sim, coat, t)
             else -> beast(r, sim, coat, t)
         }
         return r.scene()
@@ -251,6 +251,7 @@ object Models {
         Species.CAT -> 0xFF4DB06A.toInt()
         Species.DOG, Species.CAPYBARA -> 0xFF9A5B2C.toInt()
         Species.RACCOON -> 0xFFD08A2C.toInt()
+        Species.CHICKEN -> 0xFFB5622A.toInt()
         Species.BIRD, Species.DUCK -> 0xFF4E6FD6.toInt()
         else -> 0xFF2E9BDC.toInt()
     }
@@ -446,30 +447,31 @@ object Models {
         val fast = sim.speed / sim.species.run
         val p = sim.stride * if (duck) 12f else 9f
         val moving = sim.speed > 0f
-        val flying = !duck && fast > 0.28f || act == Act.PRESS
+        val hen = sim.species == Species.CHICKEN
+        val flying = !duck && !hen && fast > 0.28f || act == Act.PRESS
         val eyes = when (act) {
             Act.SLEEP -> Eyes.CLOSED; Act.DIZZY -> Eyes.DIZZY; Act.HELD -> Eyes.WIDE
             Act.TAP, Act.PETTED, Act.EAT -> Eyes.HAPPY; else -> blink(t)
         }
         val asleep = act == Act.SLEEP
-        val hop = if (moving && !duck && !flying) abs(sin(p)) * 0.10f else 0f
+        val hop = if (moving && !duck && !hen && !flying) abs(sin(p)) * 0.10f else 0f
         val flap = when {
             flying -> 70f + 55f * sin(t * 30f)
             act == Act.HELD -> 62f + 34f * sin(t * 22f)
             act == Act.TAP -> 48f + 40f * sin(sim.actTime * 20f)
             act == Act.DIZZY || act == Act.PETTED -> 30f
-            duck && fast > 0.35f -> 42f + 30f * sin(t * 24f)
+            (duck || hen) && fast > 0.35f -> 42f + 30f * sin(t * 24f)
             else -> 6f + 3f * sin(t * 2f)
         }
         when (act) {
             Act.PETTED -> r.turnZ(sin(t * 5f) * 6f); Act.DIZZY -> r.turnZ(sin(t * 7f) * 11f); Act.HELD -> r.turnZ(sin(t * 5f) * 6f)
-            else -> if (moving && duck) r.turnZ(sin(p) * 8f)
+            else -> if (moving && (duck || hen)) r.turnZ(sin(p) * if (duck) 8f else 4f)
         }
         val base = if (asleep) -0.13f else hop + if (flying) 0.13f + 0.03f * sin(t * 9f) else 0f
         // Chân.
         if (!asleep) for (k in intArrayOf(-1, 1)) {
             val step = if (moving && !flying) sin(p + if (k > 0) PI.toFloat() else 0f) else 0f
-            val fz = if (flying) -0.16f else 0.04f + step * (if (duck) 0.09f else 0.02f)
+            val fz = if (flying) -0.16f else 0.04f + step * (if (duck || hen) 0.09f else 0.02f)
             val fy = base + max(0f, step) * 0.05f + if (flying) 0.05f else 0f
             r.string(18, { 0.024f }, { c.accent }) { u -> Triple(k * 0.095f, base + 0.19f + (fy + 0.03f - base - 0.19f) * u, 0.01f + (fz - 0.01f) * u) }
             if (duck) for (q in -1..1) r.group { move(k * 0.095f, fy + 0.022f, fz); turnY(q * 26f); part(Shape.BALL, 0f, 0f, 0.055f, 0.040f, 0.020f, 0.085f, c.accent) }
@@ -485,7 +487,9 @@ object Models {
                 for (q in 0..2) group { move(0f, 0.09f + q * 0.03f, -0.32f + q * 0.03f); turnX(-38f - q * 14f + sin(t * 6f) * 4f * (if (act == Act.TAP) 3f else 1f)); part(Shape.BALL, 0f, 0f, -0.05f, 0.085f - q * 0.018f, 0.032f, 0.115f, shade(c.base, 1f - q * 0.04f)) }
             } else {
                 part(Shape.BALL, 0f, 0.02f, -0.01f, 0.255f, 0.245f * (1f + sin(t * 2.4f) * 0.012f), 0.27f, c.base, under = under, dy = -0.35f, dz = 0.94f, cut = 0.60f)
-                for (q in -1..1) group { move(0f, -0.02f, -0.24f); turnY(q * 15f); turnX(18f + sin(t * 4f) * 3f); part(Shape.BALL, 0f, 0f, -0.13f, 0.045f, 0.022f, 0.17f, shade(c.base, 0.78f)) }
+                // Đuôi gà xòe cao, đuôi chim dài và cụp.
+                if (hen) for (q in -2..2) group { move(0f, 0.12f, -0.20f); turnZ(q * 20f); turnX(-34f + sin(t * 4f) * 3f); part(Shape.BALL, 0f, 0.15f, 0f, 0.050f, 0.17f, 0.035f, shade(c.base, if (q % 2 == 0) 0.9f else 0.76f)) }
+                else for (q in -1..1) group { move(0f, -0.02f, -0.24f); turnY(q * 15f); turnX(18f + sin(t * 4f) * 3f); part(Shape.BALL, 0f, 0f, -0.13f, 0.045f, 0.022f, 0.17f, shade(c.base, 0.78f)) }
             }
             for (k in intArrayOf(-1, 1)) group {
                 // Cánh gồm ba lớp lông xếp so le.
@@ -502,8 +506,13 @@ object Models {
             val face = if (mallard) 0xFF2F9A6A.toInt() else c.base
             if (mallard) part(Shape.TUBE, 0f, -0.19f, -0.01f, 0.175f, 0.035f, 0.175f, WHITE)
             part(Shape.BALL, 0f, 0f, 0f, b.hw, b.hh, b.hd, face, Skin.SOFT, under = if (duck) mix(face, WHITE, 0.25f) else mix(face, c.light, 0.55f), dy = -0.75f, dz = 0.65f, cut = 0.7f, gloss = 0.11f)
+            if (hen) {
+                val red = 0xFFE5362F.toInt(); val small = if (c.label == "Gà con") 0.62f else 1f
+                for ((z, h, q) in listOf(Triple(0.10f, 0.225f, 0.055f), Triple(0.01f, 0.265f, 0.070f), Triple(-0.09f, 0.235f, 0.058f))) part(Shape.BALL, 0f, h, z, 0.032f * small, q * small, q * small, red, gloss = 0.14f)
+                for (k in intArrayOf(-1, 1)) part(Shape.BALL, k * 0.024f, -0.125f, 0.235f, 0.024f * small, 0.046f * small, 0.018f, red, gloss = 0.14f)
+            }
             // Chỏm lông trên đầu.
-            for (q in -1..1) group { move(q * 0.018f, 0.235f, -0.01f); turnZ(q * -26f); turnX(-22f + sin(t * 3f) * 5f); part(Shape.BALL, 0f, 0.055f, 0f, 0.022f, if (duck) 0.062f else 0.085f, 0.022f, face) }
+            else for (q in -1..1) group { move(q * 0.018f, 0.235f, -0.01f); turnZ(q * -26f); turnX(-22f + sin(t * 3f) * 5f); part(Shape.BALL, 0f, 0.055f, 0f, 0.022f, if (duck) 0.062f else 0.085f, 0.022f, face) }
             if (duck) {
                 val open = when (act) { Act.TAP, Act.HELD -> 9f + 9f * sin(t * 20f); Act.EAT -> 8f * dip; else -> 1.5f }
                 group { move(0f, -0.045f, 0.215f); turnX(open); part(Shape.BALL, 0f, -0.018f, 0.070f, 0.085f, 0.022f, 0.105f, shade(c.accent, 0.85f)) }
@@ -591,6 +600,66 @@ object Models {
         } else r.part(Shape.BALL, 0f, 0f, 0f, 0.38f, 0.38f, 0.38f, 0xFF6E9FD8.toInt(), Skin.YARN, 0xFFB9D3F0.toInt())
         return r.scene()
     }
+
+    /** Thời tiết bao quanh một con vật; [k] từ 0 đến 1 là độ rõ. */
+    fun weather(kind: Weather, k: Float, t: Float): FloatArray {
+        val r = Rig()
+        if (k > 0f) when (kind) {
+            Weather.NONE -> Unit
+            Weather.LEAVES -> for (i in 0..7) {
+                val seed = i * 0.618f % 1f
+                val f = (t * (0.20f + 0.05f * seed) + i / 8f) % 1f
+                val a = i * 2.4f + t * 0.5f
+                // Nhỏ dần ở hai đầu để lá không hiện ra hay mất đi đột ngột.
+                val s = k * min(1f, min(f, 1f - f) * 7f) * (0.85f + 0.35f * seed)
+                if (s > 0.02f) r.group {
+                    move(cos(a) * 0.56f + sin(t * 1.8f + i) * 0.10f, 1.24f - 1.20f * f, sin(a) * 0.45f)
+                    turnZ(sin(t * 2.1f + i * 1.7f) * 50f + i * 40f); turnY(sin(t * 1.6f + i) * 55f); scale(s)
+                    val c = LEAF[i % LEAF.size]
+                    part(Shape.BALL, 0f, 0f, 0f, 0.075f, 0.042f, 0.012f, c, Skin.SOFT, under = mix(c, WHITE, 0.35f), cut = 0.4f)
+                    part(Shape.BALL, 0.02f, 0f, 0.008f, 0.085f, 0.006f, 0.008f, shade(c, 0.62f))
+                }
+            }
+            Weather.WIND -> {
+                for (i in 0..3) {
+                    val f = (t * (0.42f + 0.07f * i) + i * 0.29f) % 1f
+                    val s = k * min(1f, min(f, 1f - f) * 5f)
+                    val y = 0.24f + 0.27f * i; val z = if (i % 2 == 0) 0.42f else -0.42f
+                    val head = -1.05f + 1.75f * f
+                    // Luồng gió uốn lượn, cuối cuộn tròn lại.
+                    if (s > 0.02f) r.string(80, { u -> 0.017f * s * sin((0.06f + 0.88f * u) * PI.toFloat()) }, { if (it > 52) 0xFFF4FBFF.toInt() else 0xFFA9D3EA.toInt() }) { u ->
+                        val c = max(0f, u - 0.62f) / 0.38f * 5.2f
+                        if (u < 0.62f) Triple(head + u * 0.72f, y + sin(u * 6f + t * 3f) * 0.022f * (1f - u / 0.62f), z)
+                        else Triple(head + 0.446f + sin(c) * 0.085f, y + (1f - cos(c)) * 0.085f, z)
+                    }
+                }
+                for (i in 0..1) {
+                    val f = (t * 0.55f + i * 0.5f) % 1f
+                    val s = k * min(1f, min(f, 1f - f) * 6f)
+                    if (s > 0.02f) r.group { move(-0.75f + 1.5f * f, 0.35f + 0.45f * i + sin(t * 5f + i) * 0.08f, 0.48f); turnZ(t * 260f); turnY(t * 190f); part(Shape.BALL, 0f, 0f, 0f, 0.058f * s, 0.034f * s, 0.012f * s, LEAF[3 + i]) }
+                }
+            }
+            Weather.RAIN -> {
+                r.group {
+                    // Đám mây nhỏ trôi theo trên đầu.
+                    move(sin(t * 0.8f) * 0.04f, 1.17f, 0f); scale(0.35f + 0.65f * k)
+                    val c = 0xFFC3D0DE.toInt()
+                    for ((x, y, q) in CLOUD) part(Shape.BALL, x, y, 0f, q * k, q * 0.82f * k, q * k, mix(c, WHITE, 0.45f), Skin.SOFT, under = shade(c, 0.82f), cut = 0.2f, gloss = 0.02f)
+                }
+                for (i in 0..13) {
+                    val seed = i * 0.618f % 1f
+                    val f = (t * (1.15f + 0.3f * seed) + seed) % 1f
+                    val x = -0.40f + 0.80f * ((i * 0.381f) % 1f); val z = 0.42f * sin(i * 2.1f)
+                    if (f < 0.88f) r.part(Shape.BALL, x - f * 0.05f, 1.08f - 1.06f * f / 0.88f, z, 0.011f * k, 0.048f * k, 0.011f * k, 0xFF6DB6EC.toInt(), gloss = 0.3f)
+                    else { val q = (f - 0.88f) / 0.12f; for (d in intArrayOf(-1, 1)) r.ball(x - 0.05f + d * 0.05f * q, 0.02f + 0.06f * sin(q * PI.toFloat()), z, 0.012f * k, 0xFF8CC8F2.toInt()) }
+                }
+            }
+        }
+        return r.scene()
+    }
+
+    private val LEAF = intArrayOf(0xFFE8792E.toInt(), 0xFFD9432F.toInt(), 0xFFF2B632.toInt(), 0xFF8DB843.toInt(), 0xFFC96A2B.toInt())
+    private val CLOUD = listOf(Triple(-0.22f, -0.01f, 0.095f), Triple(-0.09f, 0.03f, 0.125f), Triple(0.08f, 0.025f, 0.13f), Triple(0.22f, -0.01f, 0.10f), Triple(0f, -0.03f, 0.11f))
 
     fun lure(l: Lure): FloatArray {
         val r = Rig()

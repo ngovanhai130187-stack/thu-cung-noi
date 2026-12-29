@@ -28,6 +28,30 @@ class AppMatcherTest {
         assertEquals("Messenger", open("mở mess"))
     }
 
+    @Test fun asksInsteadOfOpeningTheWrongApp() {
+        val more = listOf("Google Maps", "Google Drive", "Zalo", "Tiki", "Lịch").map { AppEntry(it, "x." + it.lowercase().replace(' ', '.'), "Main") }
+        fun say(s: String) = AppMatcher.understand(listOf(s), more)
+        assertEquals(listOf("Google Maps", "Google Drive"), (say("mở google") as Command.Unsure).apps.map { it.label })
+        assertEquals("Google Drive", (say("mở google drive") as Command.Open).app.label)
+        assertEquals("Zalo", (say("mở zalo chat") as Command.Open).app.label)
+        assertNull(say("mở tiktok")); assertNull(say("mở du lịch bụi")); assertNull(say("mở viber"))
+    }
+
+    @Test fun opensPhoneSettingsPages() {
+        fun page(s: String) = (AppMatcher.understand(listOf(s), apps) as Command.Open).app
+        assertEquals("Wi-Fi", page("mở wifi").label); assertEquals("Wi-Fi", page("mở cài đặt wifi").label); assertEquals("Wi-Fi", page("bật oai phai").label)
+        assertEquals("Bluetooth", page("mở bluetooth").label); assertEquals("Âm thanh", page("cài đặt âm thanh").label); assertEquals("Màn hình", page("mở cài đặt màn hình").label)
+        assertEquals("Pin", page("mở pin").label); assertEquals("Chế độ máy bay", page("bật chế độ máy bay").label)
+        assertEquals("Cài đặt", page("mở cài đặt").label); assertEquals("com.android.settings", page("cài đặt điện thoại").packageName)
+    }
+
+    @Test fun actsAtOnceWhenTheNameIsCompleteAndWaitsWhenItMayGoOn() {
+        assertEquals(0L, AppMatcher.pause("mở Zalo", apps)); assertEquals(0L, AppMatcher.pause("mở cài đặt wifi", apps)); assertEquals(0L, AppMatcher.pause("mở bluetooth", apps))
+        // Còn YouTube Music, và còn có thể nói tiếp "cài đặt wifi".
+        assertEquals(2000L, AppMatcher.pause("mở youtube", apps)); assertEquals(0L, AppMatcher.pause("mở youtube music", apps)); assertEquals(2000L, AppMatcher.pause("mở cài đặt", apps))
+        assertEquals(2000L, AppMatcher.pause("mở", apps)); assertEquals(2000L, AppMatcher.pause("hôm nay trời", apps))
+    }
+
     @Test fun understandsHerdingCommands() {
         assertEquals(Command.GoHome, AppMatcher.understand(listOf("Về chuồng"), apps))
         assertEquals(Command.ComeOut, AppMatcher.understand(listOf("ra chơi"), apps))

@@ -29,6 +29,9 @@ class PetSim(private val world: World, val species: Species) {
     private var route: List<Pair<Float, Float>> = emptyList()
     private var routeWait = 0f
     private var strolling = false
+    private val flier get() = species == Species.BIRD
+    /** Số điểm chim còn lượn qua trước khi đậu. */
+    private var hops = 0
     private var targetX = 0f
     private var targetY = 0f
     private var rest = 4f + world.random.nextFloat() * 4f
@@ -80,8 +83,12 @@ class PetSim(private val world: World, val species: Species) {
     }
 
     internal fun interest() { playsLeft = PLAYS; if (act != Act.INSIDE) { calm(); care(); if (act == Act.SLEEP) enter(Act.SIT) } }
+    /** Đang chạy cũng dừng lại để nghe. */
+    internal fun attend() { if (act != Act.HELD) { calm(); care(); enter(Act.SIT) } }
     internal fun settle() { calm(); if (act == Act.WALK || act == Act.POUNCE || act == Act.EAT) enter(Act.SIT) }
     internal fun cheer() { care(); enter(Act.TAP); if (index == 0) world.onEvent(this, PetEvent.CALL) }
+    /** Nhấp nhổm lúc nói, không kêu; đang chạy hay đang ăn thì vừa làm vừa nói. */
+    fun chirp() { if (act == Act.SIT || act == Act.SLEEP) { care(); enter(Act.TAP) } }
     internal fun perkUp() { if (act == Act.SIT || act == Act.SLEEP) { care(); enter(Act.TAP) }; world.onEvent(this, PetEvent.CALL) }
     internal fun runLap(points: List<Pair<Float, Float>>, wait: Float) { route = points; routeWait = wait }
 
@@ -126,6 +133,7 @@ class PetSim(private val world: World, val species: Species) {
                 return
             }
         }
+        if (w.listener === this) { if (act == Act.WALK) enter(Act.SIT); speed = 0f; wantYaw = 0f; care(); return }
         if (homeBound) {
             if (go(w.houseX, w.houseY + size * 0.2f, dt, size * 0.2f)) { homeBound = false; enter(Act.INSIDE) }
             return
@@ -152,7 +160,11 @@ class PetSim(private val world: World, val species: Species) {
             return
         }
         if (strolling) {
-            if (go(targetX, targetY, dt, 3f, pace = species.walk)) { strolling = false; enter(Act.SIT) }
+            if (go(targetX, targetY, dt, if (flier) size * 0.4f else 3f, pace = if (flier) species.run * 0.45f else species.walk)) {
+                // Chim lượn qua vài điểm khắp màn hình rồi mới đậu xuống mép dưới.
+                if (flier && hops > 0) { hops--; aim(); return }
+                strolling = false; enter(Act.SIT)
+            }
             return
         }
         if (act == Act.WALK) enter(Act.SIT)
@@ -209,6 +221,17 @@ class PetSim(private val world: World, val species: Species) {
 
     private fun stroll() {
         strolling = true
+        if (flier) { hops = 3 + world.random.nextInt(4); aim(); return }
+        land()
+    }
+
+    private fun aim() {
+        if (hops == 0) { land(); return }
+        targetX = cx(world.left + world.random.nextFloat() * (world.right - world.left))
+        targetY = cy(world.top + world.random.nextFloat() * (world.bottom - world.top) * 0.75f)
+    }
+
+    private fun land() {
         targetX = world.slotX(index, world.random.nextFloat())
         targetY = cy(world.bottom - size / 2 - world.random.nextFloat() * size * 0.6f)
     }

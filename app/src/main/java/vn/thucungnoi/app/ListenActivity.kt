@@ -1,14 +1,13 @@
 package vn.thucungnoi.app
 
 import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /**
@@ -54,19 +55,47 @@ class ListenActivity : ComponentActivity() {
     private var level by mutableFloatStateOf(0f)
     private var listening by mutableStateOf(false)
     private var sending by mutableStateOf(false)
+    /** Chỉ hiện ô gõ và nút bấm khi không nghe được bằng micro. */
+    private var typing by mutableStateOf(false)
+    private var tries = 0
+    private var reconnects = 0
     private var recognizer: SpeechRecognizer? = null
-    private val apps by lazy { installedApps() }
+    private val apps by lazy { Apps.installed(this) }
+    private val later = Handler(Looper.getMainLooper())
+    private val pause = Pause(later) { said -> recognizer?.cancel(); quiet(); obey(said) }
+    /** Không nói gì thì đóng, không để micro mở lâu. */
+    private val silence = Runnable { finish() }
+    private val micAllowed get() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) listen() else status = "Chưa có quyền micro. Bạn có thể gõ tên ứng dụng."
+        if (ok) listen() else type("Chưa có quyền micro. Bạn có thể gõ tên ứng dụng.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AppTheme { if (!sending) Panel() } }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
-        else askMic.launch(Manifest.permission.RECORD_AUDIO)
+        setContent { AppTheme { if (!sending) if (typing) Panel() else if (status.isNotEmpty()) Bubble() } }
+        PetService.running?.listen(true)
+        if (micAllowed) listen() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun type(why: String) { quiet(); status = why; typing = true }
+    private fun quiet() { listening = false; level = 0f; pause.clear(); later.removeCallbacks(silence) }
+
+    /** Bong bóng nhỏ, không có nút: chỉ cần nói, chạm ra ngoài là đóng. */
+    @androidx.compose.runtime.Composable
+    private fun Bubble() {
+        Box(
+            Modifier.fillMaxSize().clickable(remember0(), null, onClickLabel = "Đóng") { finish() }.safeDrawingPadding().padding(24.dp, 72.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.background, shadowElevation = 8.dp) {
+                Column(Modifier.widthIn(max = 360.dp).padding(horizontal = 24.dp, vertical = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+                    Text(status, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    if (listening) LinearProgressIndicator({ level }, Modifier.width(160.dp))
+                }
+            }
+        }
     }
 
     @androidx.compose.runtime.Composable
@@ -81,15 +110,13 @@ class ListenActivity : ComponentActivity() {
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(status, style = MaterialTheme.typography.titleMedium)
-                    if (listening) LinearProgressIndicator({ level }, Modifier.fillMaxWidth())
                     OutlinedTextField(
                         typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text("Hoặc gõ tên ứng dụng") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { obey(listOf(typed)) }),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton(::finish) { Text("Đóng") }
-                        if (typed.isNotBlank()) Button({ obey(listOf(typed)) }) { Text("Mở") }
-                        else if (!listening) Button(::listen) { Text("Nói lại") }
+                        Button({ obey(listOf(typed)) }, enabled = typed.isNotBlank()) { Text("Mở") }
                     }
                 }
             }
@@ -99,55 +126,80 @@ class ListenActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun remember0() = androidx.compose.runtime.remember { MutableInteractionSource() }
 
-    private fun listen() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { askMic.launch(Manifest.permission.RECORD_AUDIO); return }
+    private fun listen(prompt: String = "Đang nghe, bạn đọc tên ứng dụng nhé") {
+        if (isFinishing) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            status = "Máy chưa có dịch vụ nhận giọng nói. Bạn có thể gõ tên ứng dụng."
+            type("Máy chưa có dịch vụ nhận giọng nói. Bạn có thể gõ tên ứng dụng.")
             return
         }
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it; it.setRecognitionListener(ears) }
-        status = "Đang nghe, bạn đọc tên ứng dụng nhé"
+        status = prompt
         listening = true
-        r.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true),
-        )
+        r.startListening(speechIntent())
+        later.removeCallbacks(silence); later.postDelayed(silence, 2 * SILENCE_MS)
     }
 
     private val ears = object : RecognitionListener {
         override fun onResults(results: Bundle) {
-            listening = false
-            obey(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty())
+            if (sending) return
+            quiet()
+            obey(results.phrases())
         }
         override fun onPartialResults(partial: Bundle) {
-            partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { status = "“$it”" }
+            val said = partial.phrases()
+            if (said.isEmpty() || !listening) return
+            later.removeCallbacks(silence)
+            status = "“${said.first()}”"
+            pause.heard(said, AppMatcher.pause(said.first(), apps))
         }
         override fun onError(error: Int) {
-            listening = false
-            status = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa nghe rõ. Bạn nói lại hoặc gõ tên ứng dụng."
+            if (sending) return
+            quiet()
+            when (error) {
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> finish()
+                SpeechRecognizer.ERROR_NO_MATCH -> again("Chưa nghe rõ, bạn đọc lại nhé")
+                // Tai nghe từ khóa vừa nhường micro thì dịch vụ có thể ngắt một nhịp; tự nối lại, đừng bày bảng gõ.
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_AUDIO,
+                SpeechRecognizer.ERROR_SERVER_DISCONNECTED, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> reconnect()
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
-                    "Dịch vụ giọng nói cần mạng mà chưa kết nối được. Bạn có thể gõ tên ứng dụng."
+                    type("Dịch vụ giọng nói cần mạng mà chưa kết nối được. Bạn có thể gõ tên ứng dụng.")
                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                    "Dịch vụ giọng nói của máy chưa có tiếng Việt. Tải thêm tiếng Việt hoặc gõ tên ứng dụng."
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Dịch vụ giọng nói chưa được dùng micro. Bạn có thể gõ tên ứng dụng."
-                else -> "Không nghe được (mã $error). Bạn thử lại hoặc gõ tên ứng dụng."
+                    type("Dịch vụ giọng nói của máy chưa có tiếng Việt. Tải thêm tiếng Việt hoặc gõ tên ứng dụng.")
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> type("Dịch vụ giọng nói chưa được dùng micro. Bạn có thể gõ tên ứng dụng.")
+                else -> type("Không nghe được (mã $error). Bạn có thể gõ tên ứng dụng.")
             }
         }
         override fun onRmsChanged(rmsdB: Float) { level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
-        override fun onReadyForSpeech(params: Bundle?) = Unit
+        override fun onReadyForSpeech(params: Bundle?) {
+            // Máy mở micro có khi chậm, nên đếm im lặng từ lúc nghe được thật.
+            if (listening) { later.removeCallbacks(silence); later.postDelayed(silence, SILENCE_MS) }
+        }
         override fun onBeginningOfSpeech() = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() { level = 0f }
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
+    private fun reconnect() {
+        if (typing) return
+        if (++reconnects > 4) { status = "Micro đang bận. Bấm đúp vào con vật để gọi lại nhé."; later.postDelayed(::finish, 2500); return }
+        recognizer?.destroy(); recognizer = null
+        status = "Đang bật micro…"
+        later.postDelayed({ listen() }, 400L * reconnects)
+    }
+
+    /** Tự nghe lại vài lần để người dùng không phải bấm gì. */
+    private fun again(why: String) {
+        if (typing) { status = why; return }
+        if (++tries < MAX_TRIES) { status = why; later.postDelayed({ listen(why) }, 700) }
+        else { status = "Chưa nghe được tên ứng dụng. Bấm đúp vào con vật để gọi lại."; later.postDelayed(::finish, 2500) }
+    }
+
     private fun obey(spoken: List<String>) {
         when (val c = AppMatcher.understand(spoken, apps)) {
-            null -> { status = "Không tìm thấy ứng dụng nào tên “${spoken.firstOrNull().orEmpty()}”"; listening = false }
+            null -> again("Không thấy ứng dụng “${spoken.firstOrNull().orEmpty()}”, bạn đọc lại nhé")
+            is Command.Unsure -> again("${c.apps.take(3).joinToString(" hay ") { it.label }}? Bạn đọc đủ tên nhé")
+            is Command.Ask -> if (PetService.running?.answer(c.topic) == true) finish() else again("Bật Cho ra màn hình trước để con vật trả lời nhé")
             Command.GoHome -> { PetService.running?.callHome(); finish() }
             Command.ComeOut -> { PetService.running?.letOut(); finish() }
             is Command.Open -> send(c.app)
@@ -156,33 +208,17 @@ class ListenActivity : ComponentActivity() {
 
     private fun send(app: AppEntry) {
         recognizer?.cancel()
-        listening = false
-        val name = ComponentName(app.packageName, app.activity)
-        val icon = try { packageManager.getActivityIcon(name) } catch (e: PackageManager.NameNotFoundException) { packageManager.defaultActivityIcon }
+        quiet()
         sending = true
         // Con vật đang ẩn hoặc chưa bật thì mở thẳng ứng dụng.
-        if (PetService.running?.fetch(icon) { launch(name) } != true) launch(name)
+        if (PetService.running?.fetch(Apps.icon(this, app)) { launch(app) } != true) launch(app)
     }
 
-    private fun launch(name: ComponentName) {
+    private fun launch(app: AppEntry) {
         if (isFinishing) return
-        try {
-            startActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(name)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
-            )
-            finish()
-        } catch (e: ActivityNotFoundException) {
-            sending = false; status = "Ứng dụng này không mở được."
-        } catch (e: SecurityException) {
-            sending = false; status = "Ứng dụng này không cho mở từ bên ngoài."
-        }
+        val problem = Apps.open(this, app)
+        if (problem == null) finish() else { sending = false; type(problem) }
     }
-
-    private fun installedApps(): List<AppEntry> =
-        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .filter { it.activityInfo.packageName != packageName }
-            .map { AppEntry(it.loadLabel(packageManager).toString(), it.activityInfo.packageName, it.activityInfo.name) }
 
     override fun onStop() {
         super.onStop()
@@ -191,11 +227,16 @@ class ListenActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        later.removeCallbacksAndMessages(null)
         recognizer?.destroy()
+        PetService.running?.listen(false)
         super.onDestroy()
     }
 
     companion object {
+        private const val MAX_TRIES = 2
+        private const val SILENCE_MS = 6000L
+
         fun intent(context: Context): Intent =
             Intent(context, ListenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }

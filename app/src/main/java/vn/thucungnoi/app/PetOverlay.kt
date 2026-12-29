@@ -5,7 +5,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
@@ -16,14 +18,15 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Chỗ đặt mô hình con vật trong khung có tâm (cx, cy); mọi số là điểm ảnh. */
-fun placedPet(sim: PetSim, coat: Coat, cx: Float, cy: Float, size: Float) =
-    Placed(Models.pet(sim, coat), cx, cy + size * 0.44f, size * 0.88f)
+fun placedPet(sim: PetSim, who: Member, weather: Float, cx: Float, cy: Float, size: Float) =
+    Placed(Models.pet(sim, who.style) + Models.weather(who.weather, weather, sim.clock), cx, cy + size * 0.44f, size * 0.88f)
 
 fun placedHouse(kind: House, guests: Int, t: Float, cx: Float, cy: Float, size: Float) =
     Placed(Models.house(kind, guests, t), cx, cy + size * 0.55f, size * 1.12f)
@@ -42,6 +45,15 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     private val lure = Floating(LureView(), "Đồ dụ")
     private val house = Floating(HouseView(), "Chuồng")
     private val badge = Floating(ImageView(context).apply { contentDescription = "Ứng dụng sắp mở" }, "Ứng dụng sắp mở")
+    private val bubble = Floating(TextView(context).apply {
+        setTextColor(0xFF2B2320.toInt()); textSize = 14f; gravity = Gravity.CENTER; maxLines = 5
+        val h = (12 * dp).roundToInt(); val v = (8 * dp).roundToInt()
+        setPadding(h, v, h, v)
+        background = GradientDrawable().apply { setColor(0xF7FFFFFF.toInt()); cornerRadius = 16 * dp; setStroke((1 * dp).roundToInt(), 0x33000000) }
+        setOnClickListener { saying = null; kick() }
+    }, "Lời nói")
+    private var saying: PetSim? = null
+    private var sayingUntil = 0L
     private val handler = android.os.Handler(context.mainLooper)
     private var alive = false
     private var lastFrame = 0L
@@ -67,6 +79,24 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     }
 
     fun heardVolume() { world.heardVolume(); kick() }
+    /** Con được gọi đứng lại quay ra nghe; không nói con nào thì chọn con gần giữa màn hình. */
+    fun listen(who: Species? = null) { world.listen(world.pets.firstOrNull { it.species == who }); kick() }
+    fun stopListening() { world.stopListening(); kick() }
+    fun anyone(): Species? = world.talker()?.species
+
+    /** Hiện bong bóng lời nói đi theo con [who], hoặc con đang nghe, trong [ms] mili giây. */
+    fun say(who: Species?, line: String, ms: Long) {
+        val pet = world.pets.firstOrNull { it.species == who } ?: world.listener ?: world.talker() ?: world.pets.firstOrNull() ?: return
+        if (pet.act == Act.INSIDE) pet.comeOut()
+        saying = pet; sayingUntil = SystemClock.uptimeMillis() + ms
+        val v = bubble.view
+        v.text = line
+        val most = minOf(240 * dp, (world.right - world.left) * dp).roundToInt()
+        v.measure(View.MeasureSpec.makeMeasureSpec(most, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
+        bubble.resize(v.measuredWidth / dp, v.measuredHeight / dp)
+        pet.chirp()
+        kick()
+    }
     fun callHome() { world.callHome(); kick() }
     fun letOut() { world.letOut(); kick() }
 
@@ -86,7 +116,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         alive = false
         Choreographer.getInstance().removeFrameCallback(frame)
         handler.removeCallbacksAndMessages(null)
-        (pets.values + toy + lure + house + badge).forEach { it.drop() }
+        (pets.values + toy + lure + house + badge + bubble).forEach { it.drop() }
         sounds.close()
     }
 
@@ -141,7 +171,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         if (world.busy) Choreographer.getInstance().postFrameCallback(frame)
         else {
             val asleep = world.pets.all { it.act == Act.SLEEP || it.act == Act.INSIDE } && world.lure == null
-            handler.postDelayed(slowTick, if (asleep) 140 else 55)
+            handler.postDelayed(slowTick, if (world.weather > 0f && config.members.any { it.weather != Weather.NONE }) 28 else if (asleep) 140 else 55)
         }
     }
 
@@ -171,6 +201,14 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
             win.sync(sim.act != Act.INSIDE, sim.x, sim.y)
             if (sim.act != Act.INSIDE) win.view.draw3d()
         }
+        val talker = saying?.takeIf { it in world.pets && it.act != Act.INSIDE && SystemClock.uptimeMillis() < sayingUntil }
+        saying = talker
+        if (talker != null) {
+            val halfW = bubble.wide / 2; val halfH = bubble.tall / 2
+            val above = talker.y - config.size * 0.72f - halfH
+            // Sát mép trên thì bong bóng nằm dưới chân.
+            bubble.sync(true, world.clampX(talker.x, halfW), if (above - halfH < world.top) talker.y + config.size * 0.72f + halfH else above)
+        } else bubble.sync(false, 0f, 0f)
         toy.sync(world.toy != Toy.NONE, world.toyX, world.toyY)
         if (world.toy != Toy.NONE) toy.view.draw3d()
     }
@@ -196,6 +234,9 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             if (Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
         }
+
+        val wide get() = lp.width / dp
+        val tall get() = lp.height / dp
 
         fun resize(wDp: Float, hDp: Float) {
             val w = (wDp * dp).roundToInt(); val h = (hDp * dp).roundToInt()
@@ -237,7 +278,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         }
 
         fun draw3d() {
-            model.show(listOf(placedPet(sim, config.member(sim.species).style, width / 2f, height / 2f, config.size * dp)))
+            model.show(listOf(placedPet(sim, config.member(sim.species), if (sim.act == Act.HELD) 0f else world.weather, width / 2f, height / 2f, config.size * dp)))
             top.invalidate()
         }
 
@@ -255,7 +296,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
                     PetTouch.Result.TAP -> if (e.actionMasked == MotionEvent.ACTION_UP) {
                         val twice = e.eventTime - lastTap < ViewConfiguration.getDoubleTapTimeout() + 100
                         lastTap = if (twice) 0L else e.eventTime
-                        if (twice) onCall() else sim.tap()
+                        if (twice) { world.listen(sim); onCall() } else sim.tap()
                     }
                     PetTouch.Result.DROP -> sim.release(shaken = false)
                     PetTouch.Result.DROP_SHAKEN -> sim.release(shaken = true)

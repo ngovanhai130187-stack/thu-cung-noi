@@ -13,6 +13,7 @@ class ModelsTest {
             if (it % 5 == 0) s.pets.forEach { p -> scenes += Models.pet(p, p.species.coats.random(Random(it))) }
             s.lure?.let { l -> scenes += Models.lure(l) }
         }
+        for (w in Weather.entries) if (w != Weather.NONE) for (i in 0..200) scenes += Models.weather(w, 0.05f + (i % 20) / 20f, i * 0.13f)
         for (h in House.entries) for (g in 0..6) scenes += Models.house(h, g, 2f)
         scenes += Models.toy(Toy.BALL, 1f); scenes += Models.toy(Toy.YARN, 1f)
         scenes.forEach { a -> assertTrue(a.isNotEmpty() && a.size % Rig.STRIDE == 0 && a.all { it.isFinite() }) }

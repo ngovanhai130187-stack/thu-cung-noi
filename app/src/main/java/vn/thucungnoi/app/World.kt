@@ -22,6 +22,9 @@ enum class PetEvent { CALL, PURR, DIZZY }
 
 enum class LureKind { FISH, BONE, MELON, CARROT, COOKIE, WORM, BUTTERFLY }
 
+/** Thời tiết riêng của từng con, hiện quanh nó khi máy rảnh. */
+enum class Weather(val label: String) { NONE("Không"), LEAVES("Lá rơi"), WIND("Gió"), RAIN("Mưa") }
+
 class Lure(val kind: LureKind, var x: Float, var y: Float) {
     var age = 0f
     var eaten = 0f
@@ -77,6 +80,17 @@ class World(
     var lure: Lure? = null; private set
     private var lureIn = 0f
     var errand: Errand? = null; private set
+    /** Con đang đứng lại nghe người dùng gọi tên ứng dụng. */
+    var listener: PetSim? = null; private set
+    private var listenFor = 0f
+
+    /** Độ rõ của thời tiết, 0 đến 1: hiện từng đợt khi không ai chạm, chạm là tắt ngay. */
+    val weather: Float get() {
+        val t = sinceTouch - IDLE_AFTER
+        if (t <= 0f || errand != null || listener != null) return 0f
+        val p = t % WEATHER_CYCLE
+        return minOf(p, WEATHER_SPELL - p, 1f).coerceAtLeast(0f)
+    }
 
     val toyMoving get() = toy.rolls && !toyHeld && carrier == null && hypot(toyVx, toyVy) > 0f
     val inside get() = pets.count { it.act == Act.INSIDE }
@@ -90,6 +104,7 @@ class World(
         pets.clear(); pets += kept
         if (carrier !in pets) carrier = null
         errand?.let { if (it.runner !in pets) errand = null }
+        if (listener !in pets) listener = null
         fresh.forEach { it.placeAt(slotX(pets.indexOf(it)), bottom - size) }
     }
 
@@ -167,11 +182,26 @@ class World(
 
     fun heardVolume() { pets.firstOrNull { it.act != Act.INSIDE }?.perkUp() }
 
-    /** Chọn con gần nhất chạy tới bấm vào điểm (px, py). Trả về false nếu không có con nào. */
-    fun sendTo(px: Float, py: Float, onPress: () -> Unit): Boolean {
-        val runner = pets.filter { it.act != Act.HELD }
-            .minByOrNull { hypot(it.x - px, it.y - py) + if (it.act == Act.INSIDE) 5000f else 0f } ?: return false
+    /** [pet] đứng lại, quay mặt ra nghe. Không nói con nào thì chọn con ở gần giữa màn hình nhất. */
+    fun listen(pet: PetSim? = null) {
+        val p = pet?.takeIf { it in pets } ?: listener ?: nearest((left + right) / 2, (top + bottom) / 2) ?: return
         lure = null
+        listener = p; listenFor = LISTEN_LIMIT
+        p.comeOut(); p.attend()
+    }
+
+    /** Một con đang ở ngoài và thức, để nói chuyện. */
+    fun talker(): PetSim? = pets.filter { it.act != Act.INSIDE && it.act != Act.SLEEP && it.act != Act.HELD && errand?.runner !== it }.randomOrNull(random)
+
+    fun stopListening() { listener = null }
+
+    private fun nearest(px: Float, py: Float) = pets.filter { it.act != Act.HELD }
+        .minByOrNull { hypot(it.x - px, it.y - py) + if (it.act == Act.INSIDE) 5000f else 0f }
+
+    /** Con đang nghe, hoặc con gần nhất, chạy tới bấm vào điểm (px, py). Trả về false nếu không có con nào. */
+    fun sendTo(px: Float, py: Float, onPress: () -> Unit): Boolean {
+        val runner = listener?.takeIf { it.act != Act.HELD } ?: nearest(px, py) ?: return false
+        lure = null; listener = null
         runner.comeOut()
         if (carrier == runner) carrier = null
         errand = Errand(px, py, runner, onPress)
@@ -189,6 +219,8 @@ class World(
     fun step(dtRaw: Float) {
         val dt = dtRaw.coerceIn(0f, 0.2f)
         clock += dt; sinceTouch += dt
+        // Màn nghe bị đóng bất thường thì con vật cũng không đứng chờ mãi.
+        if (listener != null) { listenFor -= dt; if (listenFor <= 0f) listener = null }
         rollToy(dt)
         stepLure(dt)
         errand?.let {
@@ -203,7 +235,7 @@ class World(
         val now = lure
         if (now == null) {
             lureIn -= dt
-            if (lureOn && toy == Toy.NONE && errand == null && pets.isNotEmpty() && sinceTouch > LURE_AFTER && lureIn <= 0f) spawnLure()
+            if (lureOn && toy == Toy.NONE && errand == null && listener == null && pets.isNotEmpty() && sinceTouch > IDLE_AFTER && lureIn <= 0f) spawnLure()
             return
         }
         now.age += dt
@@ -293,7 +325,11 @@ class World(
 
     companion object {
         const val TOY_R = 16f
-        const val LURE_AFTER = 15f
+        /** Không chạm bao lâu thì thả đồ dụ và đổi thời tiết. */
+        const val IDLE_AFTER = 5f
+        const val WEATHER_SPELL = 20f
+        private const val WEATHER_CYCLE = 45f
+        private const val LISTEN_LIMIT = 45f
         private const val EAT_TIME = 3f
         private const val BUTTERFLY_SPEED = 190f
         private const val ERRAND_LIMIT = 5f
