@@ -1,0 +1,45 @@
+name: Build và phát hành
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Kiểm thử và build
+        run: ./gradlew testDebugUnitTest assembleRelease
+      - name: Đặt tên APK
+        run: cp app/build/outputs/apk/release/app-release.apk ThuCungNoi.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThuCungNoi
+          path: ThuCungNoi.apk
+      - name: Đăng bản mới nếu số phiên bản chưa có
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -nE 's/^val appVersion = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          test -n "$VER"
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            echo "v$VER đã có, không đăng lại."
+          else
+            gh release create "v$VER" ThuCungNoi.apk --target "$GITHUB_SHA" --latest \
+              --title "Thú Cưng Nổi $VER" --generate-notes
+          fi
