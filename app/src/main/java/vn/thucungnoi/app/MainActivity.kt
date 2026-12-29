@@ -14,8 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,28 +45,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import kotlin.math.roundToInt
 
@@ -96,6 +89,7 @@ class MainActivity : ComponentActivity() {
                         turn(on)
                     },
                     onAskOverlay = ::askOverlay,
+                    onListen = { startActivity(ListenActivity.intent(this)) },
                     onReleases = { startActivity(Intent(Intent.ACTION_VIEW, RELEASES.toUri())) },
                     version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
                     onAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri())) },
@@ -152,7 +146,7 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-private fun AppTheme(content: @Composable () -> Unit) =
+fun AppTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -164,6 +158,7 @@ private fun SettingsScreen(
     onToggle: (Boolean) -> Unit,
     onAskOverlay: () -> Unit,
     onAppInfo: () -> Unit,
+    onListen: () -> Unit,
     onReleases: () -> Unit,
     version: String,
 ) {
@@ -175,26 +170,23 @@ private fun SettingsScreen(
             ) {
                 Text("Thú Cưng Nổi", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Stage(config)
-                SwitchRow("Cho ra màn hình", "Con vật đi lại trên mọi ứng dụng", config.enabled && canDraw, onToggle)
+                SwitchRow("Cho ra màn hình", "Cả đàn chạy trên mọi ứng dụng", config.enabled && canDraw, onToggle)
                 if (!canDraw) PermissionNote(onAskOverlay, onAppInfo)
 
-                Section("Con vật") {
+                Section("Đàn của bạn") {
+                    CountRow(config.flock.size) { onChange(config.withCount(it)) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Species.entries.forEach { s ->
-                            FilterChip(config.species == s, { onChange(config.copy(species = s, coat = 0)) }, { Text(s.label) })
+                            val inFlock = s in config.flock
+                            FilterChip(
+                                inFlock,
+                                // Luôn giữ lại ít nhất một con.
+                                { if (!inFlock) onChange(config.copy(flock = config.flock + s)) else if (config.flock.size > 1) onChange(config.copy(flock = config.flock - s)) },
+                                { Text(s.label) },
+                            )
                         }
                     }
-                    CoatPicker(config, onChange)
-                    // Giữ chữ đang gõ tại chỗ để con trỏ nhập không nhảy.
-                    var name by remember { mutableStateOf(config.name) }
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it.take(16); onChange(config.copy(name = name)) },
-                        label = { Text("Tên") },
-                        placeholder = { Text("Ví dụ: Mướp") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    config.members.forEach { m -> key(m.species) { MemberRow(m) { onChange(config.with(it)) } } }
                     SwitchRow("Hiện tên", "Hiện trên đầu lúc nó ngồi yên", config.showName) { onChange(config.copy(showName = it)) }
                     var size by remember { mutableFloatStateOf(config.size) }
                     Column {
@@ -209,6 +201,19 @@ private fun SettingsScreen(
                     }
                 }
 
+                Section("Gọi mở ứng dụng") {
+                    Note("Bấm đúp vào một con vật, hoặc bấm Gọi ứng dụng trên thông báo, rồi đọc tên ứng dụng. Con gần nhất sẽ chạy tới bấm mở. Nói “về chuồng” hay “ra chơi” để gọi cả đàn.")
+                    Note("Giọng nói do dịch vụ nhận giọng nói của điện thoại xử lý, có thể gửi qua mạng tùy máy. Micro chỉ bật lúc bạn gọi.")
+                    OutlinedButton(onListen) { Text("Thử gọi") }
+                }
+
+                Section("Chuồng") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        House.entries.forEach { h -> FilterChip(config.house == h, { onChange(config.copy(house = h)) }, { Text(h.label) }) }
+                    }
+                    Note("Chạm vào chuồng để gọi cả đàn về, chạm lần nữa để thả ra. Kéo để dời chuồng. Lâu không ai chơi thì chúng tự về ngủ.")
+                }
+
                 Section("Đồ chơi") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Toy.entries.forEach { t ->
@@ -217,15 +222,20 @@ private fun SettingsScreen(
                     }
                     Text(
                         when (config.toy) {
-                            Toy.NONE -> "Con vật tự đi dạo rồi ngủ khi không ai chơi cùng."
-                            Toy.LASER -> "Kéo chấm đỏ đi đâu, con vật chạy theo tới đó."
+                            Toy.NONE -> "Cả đàn tự rủ nhau chạy vòng quanh màn hình rồi nghỉ."
+                            Toy.LASER -> "Kéo chấm đỏ đi đâu, cả đàn chạy theo tới đó."
                             Toy.BALL, Toy.YARN ->
-                                if (config.species == Species.DOG) "Vuốt mạnh để ném. Chó chạy theo rồi tha về chỗ bạn thả tay."
-                                else "Vuốt mạnh để ném. Con vật đuổi theo và hất đi vài lần rồi nghỉ."
+                                if (Species.DOG in config.flock) "Vuốt mạnh để ném. Cả đàn đuổi theo, chó sẽ tha về chỗ bạn thả tay."
+                                else "Vuốt mạnh để ném. Cả đàn đuổi theo và hất đi vài lần rồi nghỉ."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+
+                Section("Đồ dụ khi máy rảnh") {
+                    SwitchRow("Tự thả đồ dụ", "Cá, xương, cà rốt, bánh quy, sâu hay bướm hiện ra khi không ai chạm màn hình", config.lure) { onChange(config.copy(lure = it)) }
+                    Note("Đồ dụ hiện sau khoảng 15 giây không chạm và biến mất ngay khi bạn chạm lại. Đang bật đồ chơi thì không thả đồ dụ.")
                 }
 
                 Section("Tính nết") {
@@ -241,6 +251,7 @@ private fun SettingsScreen(
 
                 Section("Cách chơi") {
                     Hint("Chạm", "nó giơ chân và kêu một tiếng")
+                    Hint("Bấm đúp", "gọi nó đi mở ứng dụng")
                     Hint("Xoa qua lại trên người", "nó lim dim mắt, thả tim")
                     Hint("Kéo ra xa", "nhấc nó sang chỗ khác")
                     Hint("Nhấc lên rồi lắc mạnh", "nó chóng mặt")
@@ -255,7 +266,7 @@ private fun SettingsScreen(
                     OutlinedButton(onReleases) { Text("Xem bản mới nhất") }
                 }
                 Text(
-                    "Ứng dụng không có quyền Internet và không đọc được nội dung màn hình.",
+                    "Ứng dụng không có quyền Internet và không đọc được nội dung màn hình. Ứng dụng chỉ xem tên các app đã cài để mở theo lời bạn.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -314,96 +325,71 @@ private fun Hint(what: String, result: String) {
     }
 }
 
+@Composable
+private fun Note(text: String) =
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun CountRow(count: Int, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Số con hiển thị", style = MaterialTheme.typography.bodyLarge)
+            Note("Từ 1 đến ${Species.entries.size} con, mỗi loài một con")
+        }
+        OutlinedButton({ onChange(count - 1) }, Modifier.semantics { contentDescription = "Bớt một con" }, enabled = count > 1) { Text("−") }
+        Text("$count", style = MaterialTheme.typography.titleLarge)
+        OutlinedButton({ onChange(count + 1) }, Modifier.semantics { contentDescription = "Thêm một con" }, enabled = count < Species.entries.size) { Text("+") }
+    }
+}
+
+/** Tên và màu lông của một con trong đàn. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CoatPicker(config: PetConfig, onChange: (PetConfig) -> Unit) {
-    val art = remember { PetArt() }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        config.species.coats.forEachIndexed { i, coat ->
-            val picked = config.coat == i
-            val shape = RoundedCornerShape(14.dp)
-            Column(
-                Modifier.clip(shape)
-                    .border(
-                        if (picked) 2.dp else 1.dp,
-                        if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape,
-                    )
-                    .selectable(picked, role = Role.RadioButton) { onChange(config.copy(coat = i)) }
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val still = remember(config.species) { PetSim().apply { species = config.species; step(0.2f) } }
-                Canvas(Modifier.size(56.dp)) {
-                    drawIntoCanvas { art.drawPet(it.nativeCanvas, still, coat, size.width / 2, size.height / 2, size.width) }
+private fun MemberRow(member: Member, onChange: (Member) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Giữ chữ đang gõ tại chỗ để con trỏ nhập không nhảy.
+        var name by remember { mutableStateOf(member.name) }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.take(16); onChange(member.copy(name = name)) },
+            label = { Text("Tên ${member.species.label.lowercase()}") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            member.species.coats.forEachIndexed { i, coat ->
+                val picked = member.coat == i
+                val shape = RoundedCornerShape(50)
+                Row(
+                    Modifier.clip(shape)
+                        .border(
+                            if (picked) 2.dp else 1.dp,
+                            if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape,
+                        )
+                        .selectable(picked, role = Role.RadioButton) { onChange(member.copy(coat = i)) }
+                        .padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Hai nửa: màu lông chính và màu hoa văn.
+                    Canvas(Modifier.size(24.dp)) {
+                        drawArc(Color(coat.base), 135f, 180f, true)
+                        drawArc(Color(if (coat.accent == coat.base) coat.light else coat.accent), -45f, 180f, true)
+                        drawCircle(Color(coat.ink), style = Stroke(1.dp.toPx()))
+                    }
+                    Text(coat.label, style = MaterialTheme.typography.labelLarge)
                 }
-                Text(coat.label, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
 }
 
-/** Khung chơi thử ngay trong ứng dụng, dùng đúng bộ hành vi và hình vẽ của con vật nổi. */
 @Composable
 private fun Stage(config: PetConfig) {
-    val density = LocalDensity.current.density
-    val current by rememberUpdatedState(config)
-    val art = remember { PetArt() }
-    val touch = remember { PetTouch() }
-    val sim = remember { PetSim().apply { energy = Energy.PLAYFUL } }
-    var frame by remember { mutableLongStateOf(0L) }
-    val shape = RoundedCornerShape(24.dp)
-    LaunchedEffect(Unit) {
-        var last = 0L
-        while (true) withFrameNanos { now ->
-            if (last != 0L) sim.step((now - last) / 1e9f)
-            last = now
-            frame = now
-        }
-    }
-    LaunchedEffect(config.species, config.size) { sim.species = config.species; sim.size = config.size }
-    Canvas(
-        Modifier.fillMaxWidth().height(190.dp).clip(shape)
+    AndroidView(
+        ::StageView,
+        Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .semantics { contentDescription = "Khung chơi thử với ${config.species.label}" }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val d = awaitFirstDown()
-                    val half = current.size / 2
-                    val x0 = d.position.x / density; val y0 = d.position.y / density
-                    if (x0 !in sim.x - half..sim.x + half || y0 !in sim.y - half..sim.y + half) return@awaitEachGesture
-                    d.consume()
-                    touch.down(x0, y0)
-                    while (true) {
-                        val p = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
-                        val x = p.position.x / density; val y = p.position.y / density
-                        p.consume()
-                        if (!p.pressed) {
-                            when (touch.up(p.uptimeMillis)) {
-                                PetTouch.Result.TAP -> sim.tap()
-                                PetTouch.Result.DROP -> sim.release(false)
-                                PetTouch.Result.DROP_SHAKEN -> sim.release(true)
-                                else -> Unit
-                            }
-                            break
-                        }
-                        when (touch.move(x, y, p.uptimeMillis, current.size)) {
-                            PetTouch.Result.STROKE -> sim.stroke()
-                            PetTouch.Result.HOLD -> sim.hold(x, y)
-                            else -> Unit
-                        }
-                    }
-                    sim.release(false)
-                }
-            },
-    ) {
-        frame // Đọc để vẽ lại mỗi khung hình.
-        sim.setBounds(8f, 28f, size.width / density - 8f, size.height / density - 10f)
-        drawIntoCanvas {
-            art.drawPet(it.nativeCanvas, sim, config.coatStyle, sim.x * density, sim.y * density, config.size * density)
-            if (config.showName && config.name.isNotBlank() && sim.act == Act.SIT) {
-                val top = (sim.y - config.size * 0.5f - 18f) * density
-                art.drawName(it.nativeCanvas, config.name, sim.x * density, top, 160 * density, 12f * density)
-            }
-        }
-    }
+            .semantics { contentDescription = "Khung chơi thử với đàn thú cưng" },
+        update = { it.config = config },
+    )
 }

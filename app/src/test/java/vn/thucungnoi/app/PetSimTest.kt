@@ -2,6 +2,7 @@ package vn.thucungnoi.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -10,77 +11,138 @@ import kotlin.random.Random
 
 class PetSimTest {
     private val events = mutableListOf<PetEvent>()
-    private fun sim(sp: Species = Species.CAT) = PetSim(Random(1)) { events += it }.apply {
-        species = sp; setBounds(0f, 24f, 400f, 800f); placeAt(200f, 700f)
+    private fun world(vararg sp: Species = arrayOf(Species.CAT)) = World(Random(1)) { _, e -> events += e }.apply {
+        setBounds(0f, 24f, 400f, 800f); setFlock(sp.toList()); pets.forEach { it.placeAt(200f, 700f) }
     }
-    private fun PetSim.run(sec: Float, each: () -> Unit = {}) = repeat((sec * 60).toInt()) { step(1 / 60f); each() }
+    private fun World.run(sec: Float, each: () -> Unit = {}) = repeat((sec * 60).toInt()) { step(1 / 60f); each() }
 
-    @Test fun staysInsideTheScreenWhateverHappens() {
-        for (sp in Species.entries) for (toy in Toy.entries) {
-            val s = sim(sp); s.energy = Energy.PLAYFUL; s.chooseToy(toy)
+    @Test fun wholeFlockStaysInsideTheScreen() {
+        for (toy in Toy.entries) for (house in House.entries) {
+            val s = world(*Species.entries.toTypedArray()); s.energy = Energy.PLAYFUL; s.lureOn = true; s.chooseHouse(house); s.chooseToy(toy)
             val r = Random(9)
-            repeat(12) {
+            repeat(10) {
                 if (toy != Toy.NONE) { s.holdToy(r.nextFloat() * 500 - 50, r.nextFloat() * 900 - 50); s.releaseToy(r.nextFloat() * 6000 - 3000, r.nextFloat() * 6000 - 3000) }
-                s.run(6f) {
-                    assertTrue("$sp $toy x=${s.x}", s.x in 36f..364f && s.y in 60f..764f)
-                    assertTrue("$sp $toy toy=${s.toyX}", toy == Toy.NONE || s.toyX in 14f..386f && s.toyY in 38f..786f)
+                s.run(8f) {
+                    s.pets.forEach { assertTrue("${it.species} $toy ${it.x} ${it.y}", it.x in 36f..364f && it.y in 60f..764f && it.yaw.isFinite()) }
+                    assertTrue(toy == Toy.NONE || s.toyX in 16f..384f && s.toyY in 40f..784f)
                 }
             }
         }
     }
 
-    @Test fun strollsWhenLeftAloneThenFallsAsleep() {
-        val s = sim(); s.energy = Energy.PLAYFUL
-        val seen = mutableSetOf<Act>()
-        s.run(110f) { seen += s.act }
-        assertTrue(seen.containsAll(listOf(Act.WALK, Act.SLEEP)))
+    @Test fun flockRunsAroundAllFourCorners() {
+        val s = world(Species.CAT, Species.DOG); s.energy = Energy.PLAYFUL
+        s.startLap(s.pets[0])
+        val seen = s.pets.associateWith { mutableSetOf<Int>() }
+        s.run(25f) {
+            s.pets.forEach { p ->
+                listOf(36f to 60f, 364f to 60f, 364f to 764f, 36f to 764f).forEachIndexed { i, (cx, cy) -> if (hypot(p.x - cx, p.y - cy) < 40f) seen.getValue(p) += i }
+            }
+        }
+        seen.values.forEach { assertEquals(setOf(0, 1, 2, 3), it) }
     }
 
     @Test fun waitsWhileTheUserIsTouchingTheScreen() {
-        val s = sim(); s.energy = Energy.PLAYFUL
-        s.run(50f) { s.screenTouched(); assertEquals(Act.SIT, s.act) }
+        val s = world(); s.energy = Energy.PLAYFUL; s.lureOn = true
+        s.run(50f) { s.screenTouched(); assertEquals(Act.SIT, s.pets[0].act); assertNull(s.lure) }
+    }
+
+    @Test fun lureAppearsWhenIdleAndVanishesOnTouch() {
+        val s = world(Species.CAT, Species.PIG); s.lureOn = true
+        s.screenTouched(); s.run(14f); assertNull(s.lure)
+        s.run(3f); assertTrue(s.lure != null)
+        s.screenTouched(); assertNull(s.lure)
+        s.run(1f); assertTrue(s.pets.all { it.act == Act.SIT })
+    }
+
+    @Test fun petsRunToFoodAndFinishIt() {
+        val s = world(Species.CAT, Species.DOG); s.spawnLure(LureKind.FISH)
+        var ate = false
+        s.run(15f) { ate = ate || s.pets.all { it.act == Act.EAT } }
+        assertTrue(ate); assertNull(s.lure)
+    }
+
+    @Test fun butterflyLeadsThemAroundThenLeaves() {
+        val s = world(); s.spawnLure(LureKind.BUTTERFLY)
+        var far = 0f
+        s.run(16f) { far = maxOf(far, 764f - s.pets[0].y) }
+        assertTrue(far > 500f); assertNull(s.lure)
+    }
+
+    @Test fun nearestPetPressesTheAppOnce() {
+        for (sp in Species.entries) {
+            val s = world(sp, if (sp == Species.CAT) Species.DOG else Species.CAT); s.pets[1].placeAt(40f, 100f)
+            var pressed = 0
+            assertTrue(s.sendTo(200f, 320f) { pressed++ })
+            var jumped = false
+            s.run(5.5f) { jumped = jumped || s.pets.any { it.act == Act.PRESS } }
+            assertTrue("$sp", jumped); assertEquals(1, pressed); assertNull(s.errand)
+        }
+    }
+
+    @Test fun errandStillFinishesWhenThePetIsHeldBack() {
+        val s = world(); var pressed = 0
+        s.sendTo(200f, 100f) { pressed++ }
+        s.run(6f) { s.pets[0].hold(300f, 700f) }
+        assertEquals(1, pressed)
+    }
+
+    @Test fun houseCallsThemInAndLetsThemOut() {
+        val s = world(Species.CAT, Species.PENGUIN); s.chooseHouse(House.BARN)
+        s.tapHouse(); s.run(10f); assertEquals(2, s.inside)
+        assertTrue(s.sendTo(200f, 300f) {}); assertEquals(1, s.inside)
+        s.run(6f); s.tapHouse(); s.run(10f); assertEquals(2, s.inside)
+        s.tapHouse(); assertEquals(0, s.inside)
+        s.callHome(); s.run(10f); s.chooseHouse(House.NONE); assertEquals(0, s.inside)
+    }
+
+    @Test fun sleepyPetsGoHomeOrNapWhereTheyAre() {
+        for (house in listOf(House.NONE, House.IGLOO)) {
+            val s = world(); s.energy = Energy.PLAYFUL; s.chooseHouse(house)
+            val seen = mutableSetOf<Act>()
+            s.run(110f) { seen += s.pets[0].act }
+            assertTrue(if (house == House.NONE) Act.SLEEP in seen else Act.INSIDE in seen)
+        }
     }
 
     @Test fun followsTheLaserAndStopsBesideIt() {
-        val s = sim(); s.chooseToy(Toy.LASER)
-        s.holdToy(60f, 120f); s.releaseToy(0f, 0f)
-        s.run(8f)
-        assertEquals(Act.SIT, s.act)
-        assertTrue(abs(s.x - 60f) > 30f && hypot(s.x - 60f, s.y - 120f) < 90f)
+        val s = world(); s.chooseToy(Toy.LASER)
+        s.holdToy(60f, 120f); s.releaseToy(0f, 0f); s.run(8f)
+        val p = s.pets[0]
+        assertEquals(Act.SIT, p.act)
+        assertTrue(abs(p.x - 60f) > 30f && hypot(p.x - 60f, p.y - 120f) < 90f)
     }
 
     @Test fun dogBringsTheBallBack() {
-        val s = sim(Species.DOG); s.chooseToy(Toy.BALL)
+        val s = world(Species.DOG); s.chooseToy(Toy.BALL)
         s.holdToy(200f, 700f); s.releaseToy(0f, -1500f)
         var carried = false
-        s.run(12f) { carried = carried || s.carrying }
-        assertTrue(carried)
-        assertFalse(s.carrying)
+        s.run(12f) { carried = carried || s.carrier != null }
+        assertTrue(carried); assertNull(s.carrier)
         assertTrue(hypot(s.toyX - 200f, s.toyY - 700f) < 60f)
     }
 
-    @Test fun catPouncesAndEventuallyLosesInterest() {
-        val s = sim(); s.chooseToy(Toy.YARN)
-        s.holdToy(350f, 200f); s.releaseToy(300f, 0f)
-        var pounced = false
-        s.run(40f) { pounced = pounced || s.act == Act.POUNCE }
-        assertTrue(pounced)
-        assertFalse(s.toyMoving)
-    }
-
     @Test fun reactsToTouch() {
-        val s = sim()
-        s.tap(); assertEquals(Act.TAP, s.act); assertEquals(listOf(PetEvent.CALL), events)
-        s.stroke(); s.run(0.1f); assertEquals(Act.PETTED, s.act); assertTrue(PetEvent.PURR in events)
-        s.run(3f); assertEquals(Act.SIT, s.act)
-        s.hold(100f, 100f); assertEquals(100f, s.x, 0.01f)
-        s.release(shaken = true); assertEquals(Act.DIZZY, s.act)
-        s.run(3.2f); assertEquals(Act.SIT, s.act)
+        val s = world(); val p = s.pets[0]
+        p.tap(); assertEquals(Act.TAP, p.act); assertEquals(listOf(PetEvent.CALL), events)
+        p.stroke(); s.run(0.1f); assertEquals(Act.PETTED, p.act); assertTrue(PetEvent.PURR in events)
+        s.run(3f); assertEquals(Act.SIT, p.act)
+        p.hold(100f, 100f); assertEquals(100f, p.x, 0.01f)
+        p.release(shaken = true); assertEquals(Act.DIZZY, p.act)
+        s.run(3.2f); assertEquals(Act.SIT, p.act)
     }
 
-    @Test fun survivesAScreenSmallerThanItself() {
-        val s = sim(); s.chooseToy(Toy.BALL); s.setBounds(0f, 0f, 40f, 40f)
-        s.run(30f)
-        assertEquals(20f, s.x, 0.01f)
+    @Test fun countAddsAndRemovesPets() {
+        val c = PetConfig(flock = linkedSetOf(Species.CRAB, Species.CAT))
+        assertEquals(listOf(Species.CRAB, Species.CAT, Species.DOG), c.withCount(3).flock.toList())
+        assertEquals(listOf(Species.CRAB), c.withCount(0).flock.toList())
+        assertEquals(Species.entries.toSet(), c.withCount(99).flock)
+    }
+
+    @Test fun flockCanChangeWhileBusy() {
+        val s = world(*Species.entries.toTypedArray()); s.chooseToy(Toy.BALL); s.releaseToy(900f, -900f); s.run(1f)
+        s.sendTo(200f, 200f) {}; s.setFlock(listOf(Species.PIG)); s.run(8f)
+        assertEquals(1, s.pets.size); assertFalse(s.pets[0].x.isNaN())
+        s.setBounds(0f, 0f, 40f, 40f); s.run(5f); assertEquals(20f, s.pets[0].x, 0.01f)
     }
 }

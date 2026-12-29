@@ -31,7 +31,7 @@ class PetService : Service() {
     private val onSettings = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         apply()
         // Thông báo có ghi tên con vật.
-        if ((key == "name" || key == "species") && settings.load().enabled) {
+        if ((key?.startsWith("name_") == true || key == "flock") && settings.load().enabled) {
             getSystemService(NotificationManager::class.java).notify(NOTE_ID, notification())
         }
     }
@@ -64,6 +64,7 @@ class PetService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         settings.listen(onSettings)
+        running = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,7 +89,7 @@ class PetService : Service() {
         if (hidden || landscape && config.hideLandscape) { removeOverlay(); return }
         val current = overlay
         if (current != null) { current.apply(config); current.setPaused(!screenOn); return }
-        val next = PetOverlay(windowContext, config)
+        val next = PetOverlay(windowContext, config) { startActivity(ListenActivity.intent(this)) }
         try {
             next.show()
             overlay = next
@@ -109,6 +110,7 @@ class PetService : Service() {
     }
 
     override fun onDestroy() {
+        if (running === this) running = null
         settings.unlisten(onSettings)
         unregisterReceiver(receiver)
         removeOverlay()
@@ -117,14 +119,16 @@ class PetService : Service() {
 
     private fun notification(): Notification {
         val config = settings.load()
-        val who = config.name.ifBlank { config.species.label }
+        val who = config.members.joinToString(", ") { it.name.ifBlank { it.species.label } }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val call = PendingIntent.getActivity(this, 1, ListenActivity.intent(this), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (hidden) "$who đang trốn" else "$who đang chơi trên màn hình")
-            .setContentText("Bấm để đổi con vật, đồ chơi và cỡ")
+            .setContentText("Bấm đúp vào con vật rồi đọc tên ứng dụng muốn mở")
             .setContentIntent(open)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Gọi ứng dụng", call).build())
             .addAction(action(if (hidden) "Hiện lại" else "Tạm ẩn", ACTION_TOGGLE))
             .addAction(action("Tắt", ACTION_QUIT))
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -138,7 +142,15 @@ class PetService : Service() {
         return Notification.Action.Builder(null, label, pi).build()
     }
 
+    fun fetch(icon: android.graphics.drawable.Drawable, onPress: () -> Unit) = overlay?.fetch(icon, onPress) ?: false
+    fun callHome() { overlay?.callHome() }
+    fun letOut() { overlay?.letOut() }
+
     companion object {
+        /** Dịch vụ đang chạy trong cùng tiến trình, để màn nghe giọng nói sai việc cho đàn. */
+        var running: PetService? = null
+            private set
+
         private const val TAG = "PetService"
         private const val CHANNEL = "pet"
         private const val NOTE_ID = 1

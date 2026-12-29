@@ -1,7 +1,5 @@
 package vn.thucungnoi.app
 
-enum class Ears { POINTY, FLOPPY, ROUND, FOLDED, NONE }
-enum class Tail { LONG, WAG, NONE, CURLY, STUB, RINGED }
 enum class Mark { NONE, STRIPES, PATCHES, SPOTS }
 
 /** Một bộ lông: màu chính, màu bụng và mõm, màu hoa văn, màu nét. */
@@ -18,38 +16,52 @@ class Coat(
 /** Tốc độ [walk] và [run] tính bằng dp mỗi giây. */
 enum class Species(
     val label: String,
-    val ears: Ears,
-    val tail: Tail,
+    val treat: LureKind,
     val walk: Float,
     val run: Float,
     val coats: List<Coat>,
 ) {
-    CAT("Mèo", Ears.POINTY, Tail.LONG, 60f, 430f, listOf(
+    CAT("Mèo", LureKind.FISH, 60f, 430f, listOf(
         Coat("Mướp vàng", 0xFFF2A65A.toInt(), 0xFFFFF0DC.toInt(), 0xFFD07F36.toInt(), Mark.STRIPES),
         Coat("Mướp xám", 0xFFA7B0B5.toInt(), 0xFFF1F3F3.toInt(), 0xFF6F7B82.toInt(), Mark.STRIPES),
         Coat("Tam thể", 0xFFFFF6EA.toInt(), 0xFFFFFFFF.toInt(), 0xFFE08E45.toInt(), Mark.PATCHES),
         Coat("Mun", 0xFF45434D.toInt(), 0xFF6A6773.toInt(), 0xFF2F2D35.toInt(), ink = 0xFF1C1A20.toInt(), eye = 0xFFFFD35C.toInt()),
     )),
-    DOG("Chó", Ears.FLOPPY, Tail.WAG, 72f, 460f, listOf(
+    DOG("Chó", LureKind.BONE, 72f, 460f, listOf(
         Coat("Vàng", 0xFFE8BC74.toInt(), 0xFFFFF1D6.toInt(), 0xFFB98640.toInt()),
         Coat("Đốm", 0xFFFBF7F0.toInt(), 0xFFFFFFFF.toInt(), 0xFF4B4340.toInt(), Mark.SPOTS),
         Coat("Sô-cô-la", 0xFF8A5A3C.toInt(), 0xFFD9B08C.toInt(), 0xFF62402B.toInt()),
         Coat("Nhị thể", 0xFFFFF6EA.toInt(), 0xFFFFFFFF.toInt(), 0xFFB9743A.toInt(), Mark.PATCHES),
     )),
-    CAPYBARA("Capybara", Ears.ROUND, Tail.NONE, 34f, 230f, listOf(
+    CAPYBARA("Capybara", LureKind.MELON, 34f, 230f, listOf(
         Coat("Nâu đất", 0xFFB07F56.toInt(), 0xFFCFA57D.toInt(), 0xFF7C5638.toInt()),
         Coat("Mật ong", 0xFFD9A866.toInt(), 0xFFF0CE9B.toInt(), 0xFFA67640.toInt()),
     )),
-    PIG("Lợn", Ears.FOLDED, Tail.CURLY, 50f, 330f, listOf(
+    PIG("Lợn", LureKind.CARROT, 50f, 330f, listOf(
         Coat("Hồng", 0xFFF7B7BC.toInt(), 0xFFFFDDDD.toInt(), 0xFFE58B95.toInt(), ink = 0xFF7A3F48.toInt()),
         Coat("Đốm đen", 0xFFFAD2D2.toInt(), 0xFFFFE9E6.toInt(), 0xFF5A4A4E.toInt(), Mark.SPOTS, ink = 0xFF5E383F.toInt()),
     )),
-    PENGUIN("Cánh cụt", Ears.NONE, Tail.STUB, 38f, 380f, listOf(
+    PENGUIN("Cánh cụt", LureKind.FISH, 38f, 380f, listOf(
         Coat("Xanh đêm", 0xFF3E4A63.toInt(), 0xFFFDFBF5.toInt(), 0xFFF6A53C.toInt(), ink = 0xFF222A3B.toInt()),
         Coat("Xanh băng", 0xFF6FA6C9.toInt(), 0xFFFDFBF5.toInt(), 0xFFF6A53C.toInt(), ink = 0xFF2F4F66.toInt()),
     )),
-    RACCOON("Gấu mèo", Ears.ROUND, Tail.RINGED, 56f, 390f, listOf(
+    RACCOON("Gấu mèo", LureKind.COOKIE, 56f, 390f, listOf(
         Coat("Xám", 0xFF9C9A9B.toInt(), 0xFFF4F0EA.toInt(), 0xFF4A464A.toInt()),
         Coat("Hung", 0xFFC98F62.toInt(), 0xFFFFF0DF.toInt(), 0xFF6B4330.toInt()),
+    )),
+    CRAB("Cua", LureKind.FISH, 58f, 340f, listOf(
+        Coat("Cam đỏ", 0xFFEE4A2B.toInt(), 0xFFFFC063.toInt(), 0xFFFFA24D.toInt(), ink = 0xFF6E1F16.toInt()),
+        Coat("Xanh biển", 0xFF2F8FD0.toInt(), 0xFFA9EBE4.toInt(), 0xFF7FD3E0.toInt(), ink = 0xFF153F66.toInt()),
+        Coat("Tím mộng", 0xFF9A5BD0.toInt(), 0xFFFFC4DC.toInt(), 0xFFE39AE0.toInt(), ink = 0xFF43235F.toInt()),
+    )),
+    DUCK("Vịt", LureKind.WORM, 46f, 350f, listOf(
+        Coat("Vàng tơ", 0xFFFFC928.toInt(), 0xFFFFEE9A.toInt(), 0xFFFF8A1F.toInt(), ink = 0xFF7A4A12.toInt()),
+        Coat("Trắng", 0xFFF7F4EC.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF9A2E.toInt(), ink = 0xFF6B5240.toInt()),
+        Coat("Cổ xanh", 0xFFA98465.toInt(), 0xFFEADCC8.toInt(), 0xFFF2B233.toInt(), Mark.PATCHES, ink = 0xFF41301F.toInt()),
+    )),
+    BIRD("Chim", LureKind.WORM, 70f, 480f, listOf(
+        Coat("Xanh trời", 0xFF3FA7F0.toInt(), 0xFFFFF3DA.toInt(), 0xFFFFA62B.toInt(), ink = 0xFF1D4A73.toInt()),
+        Coat("Đỏ thắm", 0xFFEB4B45.toInt(), 0xFFFFDFC4.toInt(), 0xFFFFB02E.toInt(), ink = 0xFF6B1D20.toInt()),
+        Coat("Xanh lá", 0xFF62BF4E.toInt(), 0xFFFFF29A.toInt(), 0xFFFF8F3A.toInt(), ink = 0xFF28551F.toInt()),
     ));
 }
