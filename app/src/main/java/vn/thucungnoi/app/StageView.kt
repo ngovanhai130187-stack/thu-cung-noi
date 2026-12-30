@@ -27,6 +27,10 @@ class StageView(context: Context) : FrameLayout(context) {
             bounds()
         }
 
+    /** Ngày lễ đang hiện trong khung, và màu tối. */
+    var holiday: Holiday? = null
+    var night = false
+
     private val top = object : View(context) {
         override fun onDraw(canvas: Canvas) = world.pets.forEach { p ->
             effects.around(canvas, p, p.x * dp, p.y * dp, world.size * dp)
@@ -39,18 +43,29 @@ class StageView(context: Context) : FrameLayout(context) {
 
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(now: Long) {
+            Choreographer.getInstance().postFrameCallback(this)
+            if (last != 0L && now - last < 10_500_000L || width == 0) return
             if (last != 0L) world.step((now - last) / 1e9f)
             last = now
             val items = ArrayList<Placed>()
             if (config.house != House.NONE) items += placedHouse(config.house, 0, world.clock, width - 78 * dp, height * 0.5f, 72 * dp)
-            world.pets.sortedBy { it.y }.forEach { items += placedPet(it, config.member(it.species), 1f, it.x * dp, it.y * dp, world.size * dp) }
+            world.pets.sortedBy { it.y }.forEach { items += placedPet(it, config.member(it.species), 1f, it.x * dp, it.y * dp, world.size * dp, holiday?.hat ?: Hat.NONE) }
             model.show(items)
             top.invalidate()
-            Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
-    init { addView(model); addView(top) }
+    /** Phong cảnh ít động nên vẽ riêng ở lớp dưới, thưa hơn nhiều so với đàn thú. */
+    private val land = SceneView(context, 60L, 0.8f).apply {
+        scene = { w, h, t ->
+            listOf(
+                Placed(Scenery.sky(w / h, 1 / 0.964f, 1f, t, night, holiday?.show), w / 2, h, h),
+                Placed(Scenery.meadow(w / h, t, night, holiday?.show), w / 2, h, h),
+            )
+        }
+    }
+
+    init { addView(land); addView(model); addView(top) }
 
     private fun bounds() { if (width > 0) world.setBounds(8f, 30f, width / dp - 8f, height / dp - 6f) }
 

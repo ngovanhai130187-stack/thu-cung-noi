@@ -16,8 +16,8 @@ object Models {
 
     // ---- Con vật ----
 
-    fun pet(sim: PetSim, coat: Coat): FloatArray {
-        val r = Rig()
+    fun pet(sim: PetSim, coat: Coat, hat: Hat = Hat.NONE): FloatArray {
+        val r = Rig(hat)
         val t = sim.clock
         val lift = when (sim.act) {
             Act.PRESS -> sin(min(sim.actTime / 0.75f, 1f) * PI.toFloat()) * 0.32f
@@ -26,6 +26,8 @@ object Models {
         }
         if (sim.act != Act.HELD) r.part(Shape.DISC, 0f, 0.005f, 0f, 0.42f - lift * 0.4f, 1f, 0.40f - lift * 0.4f, 0, Skin.SHADOW)
         r.move(0f, lift, 0f)
+        // Thu nhỏ một chút để tai thỏ nằm trọn trong khung.
+        if (sim.species == Species.RABBIT) r.scale(0.90f)
         // Cua đi ngang, nên lúc chạy nó xoay người vuông góc với hướng đi.
         val sideways = sim.species == Species.CRAB && (sim.act == Act.WALK || sim.act == Act.POUNCE)
         r.turnY(sim.yaw * 180f / PI.toFloat() - if (sideways) 90f * sim.facing else 0f)
@@ -48,6 +50,7 @@ object Models {
         Species.DOG -> Build(0.23f, 0.22f, 0.33f, 0.31f, 0.285f, 0.29f, 0.08f)
         Species.CAPYBARA -> Build(0.29f, 0.26f, 0.38f, 0.255f, 0.245f, 0.30f, 0.085f)
         Species.PIG -> Build(0.29f, 0.265f, 0.34f, 0.31f, 0.28f, 0.28f, 0.08f)
+        Species.RABBIT -> Build(0.225f, 0.225f, 0.275f, 0.30f, 0.275f, 0.27f, 0.076f)
         else -> Build(0.235f, 0.225f, 0.32f, 0.345f, 0.275f, 0.28f, 0.078f)
     }
 
@@ -79,7 +82,9 @@ object Models {
         val fast = (sim.speed / s.run).coerceIn(0f, 1f)
         val p = sim.stride * 2f * PI.toFloat() * (1.5f - 0.75f * fast)
         val amp = if (sim.act == Act.WALK || sim.speed > 0f) 24f + 26f * fast else 0f
-        val bob = if (amp > 0f) abs(sin(p)) * (0.02f + 0.05f * fast) else 0f
+        // Thỏ không bước mà nhảy từng nhịp.
+        val hops = s == Species.RABBIT
+        val bob = if (amp > 0f) abs(sin(p)) * (if (hops) 0.13f + 0.08f * fast else 0.02f + 0.05f * fast) else 0f
         val stalk = sim.act == Act.POUNCE && sim.speed == 0f
         if (stalk) { r.turnZ(sin(t * 26f) * 4f); r.move(0f, -0.05f, 0f) }
         val hip = 0.22f
@@ -88,7 +93,7 @@ object Models {
         r.turnX(if (fast > 0.35f) sin(p + 0.6f) * 6f * fast else 0f)
         // Chạy chậm thì chân bước chéo, chạy nhanh thì hai chân trước cùng vươn.
         val f = b.bl * 0.62f
-        val gallop = fast > 0.35f
+        val gallop = fast > 0.35f || hops
         val reach = if (sim.act == Act.PRESS) 75f * sin(min(sim.actTime / 0.6f, 1f) * PI.toFloat()) else 0f
         leg(r, -b.bw * 0.62f, hip, f, hip, sin(p) * amp + reach, s, b, c)
         leg(r, b.bw * 0.62f, hip, f, hip, sin(if (gallop) p + 0.5f else p + PI.toFloat()) * amp + reach, s, b, c)
@@ -167,6 +172,7 @@ object Models {
             Species.PIG -> r.string(36, { 0.022f }, { shade(c.base, 0.9f) }) { u ->
                 Triple(x + sin(u * 9f) * 0.045f, y + 0.02f + cos(u * 9f) * 0.045f, z - 0.02f - 0.11f * u + w * 0.1f)
             }
+            Species.RABBIT -> r.ball(x + w * 0.3f, y, z - 0.02f, 0.095f, c.light)
             else -> r.ball(x, y - 0.03f, z + 0.01f, 0.05f, c.base)
         }
     }
@@ -183,6 +189,7 @@ object Models {
         }
         r.part(Shape.BALL, 0f, 0f, 0f, b.hw, b.hh, b.hd, c.base, skin, c.accent, c.light)
         ears(r, s, b, c, t)
+        r.group { move(0f, b.hh * 0.86f, 0.01f); if (s == Species.RABBIT) scale(0.82f) else if (s == Species.CAPYBARA) scale(0.85f); turnX(-5f); Scenery.hat(this, hat, t) }
         when (s) {
             Species.CAPYBARA -> {
                 r.part(Shape.BALL, 0f, -0.05f, 0.17f, 0.195f, 0.165f, 0.20f, c.base, under = c.light, dx = 0f, dy = -0.2f, dz = 1f, cut = 0.55f)
@@ -200,8 +207,9 @@ object Models {
                 for (k in intArrayOf(-1, 1)) r.part(Shape.BALL, k * 0.048f, -0.085f, pz, if (dog) 0.085f else 0.07f, 0.06f, if (dog) 0.10f else 0.07f, c.light)
                 r.part(Shape.BALL, 0f, -0.135f, pz - 0.015f, 0.055f, 0.04f, 0.06f, c.light)
                 r.part(Shape.BALL, 0f, -0.045f, pz + (if (dog) 0.092f else 0.062f), if (dog) 0.046f else 0.030f, if (dog) 0.034f else 0.022f, 0.026f,
-                    if (s == Species.CAT) 0xFFE58583.toInt() else DARK, gloss = 0.3f)
+                    if (s == Species.CAT || s == Species.RABBIT) 0xFFE58583.toInt() else DARK, gloss = 0.3f)
                 mouth(r, -0.098f, pz + (if (dog) 0.088f else 0.066f), 0.032f, c)
+                if (s == Species.RABBIT) for (k in intArrayOf(-1, 1)) r.part(Shape.BALL, k * 0.0155f, -0.128f, pz + 0.050f, 0.0155f, 0.028f, 0.012f, WHITE, gloss = 0.2f)
                 if (dog && eyes == Eyes.HAPPY) r.part(Shape.BALL, 0f, -0.15f, pz + 0.05f, 0.034f, 0.05f, 0.02f, 0xFFF08A8A.toInt())
                 if (s == Species.CAT) for (k in intArrayOf(-1, 1)) for (j in 0..1) r.group {
                     move(k * 0.10f, -0.075f - j * 0.032f, pz + 0.035f); turnZ(k * (6f - 14f * j)); turnY(k * -22f)
@@ -252,6 +260,7 @@ object Models {
         Species.DOG, Species.CAPYBARA -> 0xFF9A5B2C.toInt()
         Species.RACCOON -> 0xFFD08A2C.toInt()
         Species.CHICKEN -> 0xFFB5622A.toInt()
+        Species.RABBIT -> 0xFFA9506A.toInt()
         Species.BIRD, Species.DUCK -> 0xFF4E6FD6.toInt()
         else -> 0xFF2E9BDC.toInt()
     }
@@ -290,6 +299,14 @@ object Models {
                     move(k * 0.18f, b.hh * 0.82f, 0.05f); turnZ(k * -(30f + tw)); turnX(28f)
                     part(Shape.CONE, 0f, 0.06f, 0f, 0.10f, 0.12f, 0.04f, shade(c.base, 0.94f))
                     part(Shape.CONE, 0f, 0.05f, 0.018f, 0.066f, 0.085f, 0.03f, 0xFFF09AA2.toInt())
+                }
+                Species.RABBIT -> {
+                    // Tai dài đung đưa; giống tai cụp thì rủ xuống hai bên.
+                    val lop = c.label == "Tai cụp"
+                    if (lop) { move(k * b.hw * 0.66f, b.hh * 0.70f, -0.01f); turnZ(k * -(152f + sin(t * 1.8f) * 3f - tw)); turnY(k * -14f) }
+                    else { move(k * 0.115f, b.hh * 0.78f, -0.03f); turnZ(k * -(9f + tw + sin(t * 1.6f + k) * 2.5f)); turnX(-7f) }
+                    part(Shape.BALL, 0f, 0.20f, 0f, 0.075f, 0.24f, 0.048f, c.base)
+                    part(Shape.BALL, 0f, 0.20f, if (lop) -0.020f else 0.022f, 0.044f, 0.185f, 0.032f, c.accent)
                 }
                 Species.CAPYBARA -> {
                     move(k * 0.165f, b.hh * 0.84f, -0.09f); turnZ(k * -(24f + tw))
@@ -346,6 +363,7 @@ object Models {
             move(0f, 0.79f, 0.03f); turnX(nod)
             val b = Build(0f, 0f, 0f, 0.285f, 0.255f, 0.255f, 0f)
             part(Shape.BALL, 0f, 0f, 0f, b.hw, b.hh, b.hd, c.base)
+            group { move(0f, b.hh * 0.86f, 0f); turnX(-5f); Scenery.hat(this, hat, t) }
             // Mặt trắng gồm hai mảng tròn, tạo thành hình trái tim.
             for (k in intArrayOf(-1, 1)) onFace(this, b, k * 24f, -6f) { part(Shape.BALL, 0f, 0f, -0.035f, 0.125f, 0.135f, 0.05f, c.light) }
             group { move(0f, -0.055f, 0.255f); turnX(96f); part(Shape.CONE, 0f, 0.02f, 0f, 0.06f, 0.055f, 0.034f, c.accent) }
@@ -407,6 +425,8 @@ object Models {
                 pupil(this, -k * 0.014f, 0f, 0.152f, if (eyes == Eyes.WIDE) 1.2f else 1.42f, iris(Species.CRAB, c))
             } else group { move(0f, 0f, 0.146f); scale(1.6f); expression(this, eyes, if (luma(c.base) < 120) c.light else c.ink, 1f) }
             part(Shape.BALL, -k * 0.005f, 0.172f, 0.085f, 0.072f, 0.019f, 0.022f, c.ink)
+            // Cua không có đỉnh đầu nên đội mũ trên một bên mắt.
+            if (k < 0) group { move(0f, 0.128f, -0.02f); turnZ(8f); scale(0.70f); Scenery.hat(this, hat, t) }
         }
         // Hai càng.
         val wave = if (act == Act.TAP) sin(min(sim.actTime / 0.8f, 1f) * PI.toFloat()) else 0f
@@ -506,7 +526,8 @@ object Models {
             val face = if (mallard) 0xFF2F9A6A.toInt() else c.base
             if (mallard) part(Shape.TUBE, 0f, -0.19f, -0.01f, 0.175f, 0.035f, 0.175f, WHITE)
             part(Shape.BALL, 0f, 0f, 0f, b.hw, b.hh, b.hd, face, Skin.SOFT, under = if (duck) mix(face, WHITE, 0.25f) else mix(face, c.light, 0.55f), dy = -0.75f, dz = 0.65f, cut = 0.7f, gloss = 0.11f)
-            if (hen) {
+            if (hat != Hat.NONE) group { move(0f, b.hh * 0.86f, 0f); turnX(-5f); Scenery.hat(this, hat, t) }
+            else if (hen) {
                 val red = 0xFFE5362F.toInt(); val small = if (c.label == "Gà con") 0.62f else 1f
                 for ((z, h, q) in listOf(Triple(0.10f, 0.225f, 0.055f), Triple(0.01f, 0.265f, 0.070f), Triple(-0.09f, 0.235f, 0.058f))) part(Shape.BALL, 0f, h, z, 0.032f * small, q * small, q * small, red, gloss = 0.14f)
                 for (k in intArrayOf(-1, 1)) part(Shape.BALL, k * 0.024f, -0.125f, 0.235f, 0.024f * small, 0.046f * small, 0.018f, red, gloss = 0.14f)

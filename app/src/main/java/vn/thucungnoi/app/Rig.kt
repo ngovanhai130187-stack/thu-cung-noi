@@ -12,7 +12,7 @@ enum class Skin { PLAIN, BODY_STRIPES, HEAD_STRIPES, PATCHES, SPOTS, EYE_PATCH, 
  * Ghép một vật từ nhiều khối đơn giản. Trục y hướng lên, z hướng về người xem, mặt đất ở y = 0,
  * con vật cao khoảng 1 đơn vị. Kết quả là một mảng số để luồng vẽ đọc, mỗi khối [STRIDE] số.
  */
-class Rig {
+class Rig(val hat: Hat = Hat.NONE) {
     private var data = FloatArray(STRIDE * 64)
     private var used = 0
     private var m = identity()

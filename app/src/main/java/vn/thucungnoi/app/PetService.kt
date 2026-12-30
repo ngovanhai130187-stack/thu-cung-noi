@@ -1,6 +1,7 @@
 package vn.thucungnoi.app
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,7 +16,11 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
@@ -28,7 +33,11 @@ class PetService : Service() {
     private lateinit var windowContext: Context
     private var overlay: PetOverlay? = null
     private var hidden = false
-    private var screenOn = true
+    /** Màn hình sáng và đã mở khóa. Ngược lại thì cả ứng dụng nghỉ: không vẽ, không nghe, không nói. */
+    private var awake = true
+    private var checkedAt = 0L
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     /** Hệ thống đã cho dịch vụ này dùng micro khi ứng dụng không mở. */
     private var micReady = false
     private val talker by lazy { Talker(this) { overlay } }
@@ -44,11 +53,45 @@ class PetService : Service() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> { screenOn = false; apply() }
-                Intent.ACTION_SCREEN_ON -> { screenOn = true; apply() }
-                VOLUME_CHANGED -> if (intent.getIntExtra(VOLUME_STREAM, -1) == android.media.AudioManager.STREAM_MUSIC) overlay?.heardVolume()
+                Intent.ACTION_SCREEN_OFF -> rest()
+                Intent.ACTION_SCREEN_ON -> lookAtLock.run()
+                Intent.ACTION_USER_PRESENT -> wakeUp()
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> if (awake) apply()
+                VOLUME_CHANGED -> if (awake && intent.getIntExtra(VOLUME_STREAM, -1) == android.media.AudioManager.STREAM_MUSIC) overlay?.heardVolume()
             }
         }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    /** Màn đang sáng mà còn khóa thì xem lại sau, phòng khi hệ thống không báo lúc mở khóa. */
+    private var darkLooks = 0
+    private val lookAtLock = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (awake) return
+            // Bấm nguồn hai lần thật nhanh thì hệ thống có thể gộp mất tín hiệu sáng màn, nên xem lại thêm vài lượt rồi mới thôi.
+            if (power.isInteractive) darkLooks = 0 else if (++darkLooks > 10) { darkLooks = 0; return }
+            if (locked || darkLooks > 0) main.postDelayed(this, 2000) else wakeUp()
+        }
+    }
+
+    private fun rest() { main.removeCallbacks(lookAtLock); darkLooks = 0; if (awake) { awake = false; apply() } }
+
+    private fun wakeUp() {
+        if (awake) return
+        main.removeCallbacks(lookAtLock)
+        awake = true
+        apply()
+        overlay?.greet()
+        lookForUpdate()
+    }
+
+    /** Lúc mở khóa, cách nhau ít nhất nửa ngày, để người dùng không phải tự vào xem. */
+    private fun lookForUpdate() {
+        val now = SystemClock.elapsedRealtime()
+        if (checkedAt != 0L && now - checkedAt < CHECK_MS) return
+        checkedAt = now
+        Updater.of(this).check(quiet = true) { Notes.updateFound(this, it) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -56,6 +99,7 @@ class PetService : Service() {
     override fun onCreate() {
         super.onCreate()
         settings = PetSettings(this)
+        awake = power.isInteractive && !locked
         val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         windowContext = createWindowContext(display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -64,7 +108,7 @@ class PetService : Service() {
         ContextCompat.registerReceiver(
             this, receiver,
             IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(VOLUME_CHANGED)
+                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT); addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED); addAction(VOLUME_CHANGED)
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
@@ -80,6 +124,7 @@ class PetService : Service() {
         goForeground()
         talker.retryWake()
         apply()
+        lookAtLock.run()
         return START_STICKY
     }
 
@@ -110,12 +155,14 @@ class PetService : Service() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (hidden || landscape && config.hideLandscape) { removeOverlay(); talk(config); return }
         val current = overlay
-        if (current != null) { current.apply(config); current.setPaused(!screenOn); talk(config); return }
+        if (current != null) { current.saver = power.isPowerSaveMode; current.apply(config); current.setPaused(!awake); talk(config); return }
         val next = PetOverlay(windowContext, config) { startActivity(ListenActivity.intent(this)) }
         try {
             next.show()
             overlay = next
-            next.setPaused(!screenOn)
+            next.saver = power.isPowerSaveMode
+            next.setPaused(!awake)
+            next.greet()
             talk(config)
         } catch (e: WindowManager.BadTokenException) {
             Log.w(TAG, "Hệ thống không cho vẽ nổi", e)
@@ -123,7 +170,7 @@ class PetService : Service() {
         }
     }
 
-    private fun talk(config: PetConfig) = talker.apply(config, overlay != null && screenOn && config.enabled, micReady)
+    private fun talk(config: PetConfig) = talker.apply(config, overlay != null && awake && config.enabled, micReady)
 
     private fun removeOverlay() { overlay?.remove(); overlay = null }
 
@@ -138,6 +185,7 @@ class PetService : Service() {
         if (running === this) running = null
         settings.unlisten(onSettings)
         unregisterReceiver(receiver)
+        main.removeCallbacksAndMessages(null)
         talker.close()
         removeOverlay()
         super.onDestroy()
@@ -177,7 +225,7 @@ class PetService : Service() {
     fun fetch(icon: android.graphics.drawable.Drawable, onPress: () -> Unit) = overlay?.fetch(icon, onPress) ?: false
     /** Màn nghe mở ra hoặc đóng lại. */
     fun listen(open: Boolean) { talker.listenScreen(open); if (open) overlay?.listen() else overlay?.stopListening() }
-    fun answer(topic: Topic) = overlay != null && screenOn.also { if (it) talker.answer(topic) }
+    fun answer(topic: Topic) = overlay != null && awake.also { if (it) talker.answer(topic) }
     fun callHome() { overlay?.callHome() }
     fun letOut() { overlay?.letOut() }
 
@@ -186,6 +234,7 @@ class PetService : Service() {
         var running: PetService? = null
             private set
 
+        private const val CHECK_MS = 12 * 3_600_000L
         private const val TAG = "PetService"
         private const val CHANNEL = "pet"
         private const val NOTE_ID = 1

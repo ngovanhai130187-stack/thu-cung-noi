@@ -75,6 +75,7 @@ object AppMatcher {
         return when {
             " pin " in s -> Topic.BATTERY
             " thoi tiet " in s || " troi mua " in s || " nhiet do " in s || " bao nhieu do " in s -> Topic.WEATHER
+            " ngay nua " in s || " bao lau nua " in s || " le gi " in s || " sap toi " in s -> Topic.HOLIDAY
             " may gio " in s -> Topic.TIME
             " ngay may " in s || " thu may " in s || " ngay bao nhieu " in s || " ngay gi " in s || " ngay thang " in s -> Topic.DATE
             else -> null

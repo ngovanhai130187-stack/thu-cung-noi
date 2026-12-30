@@ -18,6 +18,7 @@ import androidx.core.content.IntentCompat
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 sealed interface UpdateState {
@@ -32,8 +33,12 @@ sealed interface UpdateState {
     data class Failed(val why: String, val version: String? = null) : UpdateState
 }
 
+/** Bản tải được ở [url]; [sha256] có khi lấy từ kho dự phòng. */
+class Release(val version: String, val url: String, val sha256: String?)
+
 /**
- * Xem trang Releases có bản mới không, tải về rồi nhờ hệ thống cài.
+ * Xem có bản mới không, tải ngay trong ứng dụng rồi nhờ hệ thống cài. Xem trang Releases trước,
+ * trang đó không mở được thì xem kho dự phòng. Chỉ tải về, không gửi gì về máy hay người dùng.
  * Android tự từ chối APK khác tên gói, khác khóa ký hoặc cũ hơn bản đang dùng.
  */
 class Updater(context: Context) {
@@ -48,11 +53,12 @@ class Updater(context: Context) {
     }
 
     private var checkedAt = 0L
+    @Volatile private var newest: Release? = null
     private val working get() = state.let { it is UpdateState.Checking || it is UpdateState.Downloading || it is UpdateState.Installing }
     private fun put(next: UpdateState) { main.post { state = next } }
 
     /** [quiet] là lần tự kiểm tra khi mở ứng dụng: không có mạng thì im lặng. */
-    fun check(quiet: Boolean) {
+    fun check(quiet: Boolean, found: (String) -> Unit = {}) {
         val now = SystemClock.elapsedRealtime()
         if (working || quiet && (state is UpdateState.Ready || state is UpdateState.Failed || checkedAt != 0L && now - checkedAt < RECHECK_MS)) return
         checkedAt = now
@@ -60,11 +66,11 @@ class Updater(context: Context) {
         thread(name = "xem-ban-moi") {
             put(
                 try {
-                    val found = latest()
-                    if (Versions.newer(found, current)) UpdateState.Ready(found) else UpdateState.UpToDate
+                    val r = latest()
+                    if (Versions.newer(r.version, current)) { main.post { found(r.version) }; UpdateState.Ready(r.version) } else UpdateState.UpToDate
                 } catch (e: IOException) {
                     Log.w(TAG, "Không xem được bản mới", e)
-                    if (quiet) UpdateState.Unknown else UpdateState.Failed(if (e is NotPublic) e.message!! else "Không kết nối được tới GitHub. Bạn kiểm tra mạng rồi thử lại.")
+                    if (quiet) UpdateState.Unknown else UpdateState.Failed("Không kết nối được tới GitHub. Bạn kiểm tra mạng rồi thử lại.")
                 },
             )
         }
@@ -77,13 +83,18 @@ class Updater(context: Context) {
             val installer = app.packageManager.packageInstaller
             var id = -1
             try {
-                val http = open("$SITE/download/v$version/$FILE", follow = true)
+                val from = newest?.takeIf { it.version == version } ?: latest()
+                if (from.version != version) throw IOException("Bản $version không còn")
+                val hash = MessageDigest.getInstance("SHA-256")
+                val http = open(from.url, follow = true)
                 try {
                     if (http.responseCode != 200) throw IOException("HTTP ${http.responseCode}")
                     val size = http.contentLengthLong
                     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                     params.setAppPackageName(app.packageName)
                     if (size > 0) params.setSize(size)
+                    // Đang tự cập nhật chính mình nên Android thường cho cài luôn, không cần hỏi thêm.
+                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                     id = installer.createSession(params)
                     installer.openSession(id).use { session ->
                         session.openWrite("base.apk", 0, size).use { out ->
@@ -93,11 +104,12 @@ class Updater(context: Context) {
                                 while (true) {
                                     val n = input.read(buffer)
                                     if (n < 0) break
-                                    out.write(buffer, 0, n); got += n
+                                    out.write(buffer, 0, n); hash.update(buffer, 0, n); got += n
                                     val percent = if (size > 0) (got * 100 / size).toInt() else 0
                                     if (percent != shown) { shown = percent; put(UpdateState.Downloading(version, percent / 100f)) }
                                 }
                                 if (size > 0 && got != size) throw IOException("Tải thiếu: $got/$size")
+                                if (from.sha256 != null && hash.digest().joinToString("") { "%02x".format(it) } != from.sha256) throw IOException("Tệp tải về không đúng mã SHA-256")
                             }
                             session.fsync(out)
                         }
@@ -121,25 +133,41 @@ class Updater(context: Context) {
     }
 
     /** Trang "latest" chuyển hướng tới .../releases/tag/v2.1.0, nên không cần gọi API có giới hạn lượt. */
-    private fun latest(): String {
+    private fun fromReleases(): Release {
         val http = open("$SITE/latest", follow = false)
         try {
             val code = http.responseCode
-            if (code == 404) throw NotPublic()
             val to = http.getHeaderField("Location") ?: throw IOException("HTTP $code")
-            return Versions.fromTag(to) ?: throw IOException("Không có bản nào ở $to")
+            val v = Versions.fromTag(to) ?: throw IOException("Không có bản nào ở $to")
+            return Release(v, "$SITE/download/v$v/$FILE", null)
         } finally {
             http.disconnect()
         }
     }
+
+    /** Kho dự phòng chỉ cho biết số bản và mã kiểm tra; địa chỉ tệp luôn do ứng dụng tự ghép. */
+    private fun fromMirror(): Release {
+        val http = open("$MIRROR/latest.json", follow = false)
+        try {
+            if (http.responseCode != 200) throw IOException("HTTP ${http.responseCode}")
+            val text = http.inputStream.use { it.readNBytes(4096) }.toString(Charsets.UTF_8)
+            val (v, sha) = Versions.fromMirror(text) ?: throw IOException("latest.json không đúng dạng")
+            return Release(v, "$MIRROR/ThuCungNoi-$v.apk", sha)
+        } finally {
+            http.disconnect()
+        }
+    }
+
+    private fun latest(): Release = try { fromReleases() } catch (e: IOException) {
+        Log.i(TAG, "Trang Releases không mở được (${e.message}), xem kho dự phòng")
+        fromMirror()
+    }.also { newest = it }
 
     private fun open(url: String, follow: Boolean) = (URL(url).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = follow
         connectTimeout = 15_000; readTimeout = 30_000
         useCaches = false
     }
-
-    private class NotPublic : IOException("Trang tải trên GitHub chưa công khai nên chưa xem được bản mới.")
 
     private inner class Results : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -167,6 +195,7 @@ class Updater(context: Context) {
 
     companion object {
         const val SITE = "https://github.com/ngovanhai130187-stack/thu-cung-noi/releases"
+        private const val MIRROR = "https://raw.githubusercontent.com/ngovanhai130187-stack/FlipAFKHub/claude/confident-ramanujan-1z9abo/thu-cung-noi/phat-hanh"
         private const val RECHECK_MS = 30 * 60_000L
         private const val FILE = "ThuCungNoi.apk"
         private const val TAG = "Updater"
@@ -181,6 +210,14 @@ class Updater(context: Context) {
 object Versions {
     private val TAG = Regex("/tag/v(\\d+\\.\\d+\\.\\d+)$")
     fun fromTag(url: String): String? = TAG.find(url)?.groupValues?.get(1)
+
+    private val MIRROR_VERSION = Regex("\"version\"\\s*:\\s*\"(\\d{1,4}\\.\\d{1,2}\\.\\d{1,2})\"")
+    private val MIRROR_SHA = Regex("\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"")
+    /** Số bản và mã SHA-256 trong latest.json; thiếu hay sai dạng một trong hai là bỏ. */
+    fun fromMirror(json: String): Pair<String, String>? {
+        val v = MIRROR_VERSION.find(json)?.groupValues?.get(1) ?: return null
+        return v to (MIRROR_SHA.find(json)?.groupValues?.get(1) ?: return null)
+    }
 
     fun newer(found: String, current: String): Boolean {
         val a = parts(found); val b = parts(current)

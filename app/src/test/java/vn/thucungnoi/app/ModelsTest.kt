@@ -14,6 +14,9 @@ class ModelsTest {
             s.lure?.let { l -> scenes += Models.lure(l) }
         }
         for (w in Weather.entries) if (w != Weather.NONE) for (i in 0..200) scenes += Models.weather(w, 0.05f + (i % 20) / 20f, i * 0.13f)
+        for (h in Hat.entries) for (p in s.pets) scenes += Models.pet(p, p.species.coats[0], h)
+        for (w in Show.entries) for (i in 0..150) scenes += Scenery.festival(w, 0.1f + (i % 10) / 10f, i * 0.31f, 2.1f, i % 2 == 0)
+        for (w in Show.entries + null) for (n in listOf(true, false)) { scenes += Scenery.sky(1.5f, 1f, 1f, 40f, n, w); scenes += Scenery.meadow(1.5f, 40f, n, w); scenes += Scenery.backdrop(2.1f, 40f, n, w) }
         for (h in House.entries) for (g in 0..6) scenes += Models.house(h, g, 2f)
         scenes += Models.toy(Toy.BALL, 1f); scenes += Models.toy(Toy.YARN, 1f)
         scenes.forEach { a -> assertTrue(a.isNotEmpty() && a.size % Rig.STRIDE == 0 && a.all { it.isFinite() }) }

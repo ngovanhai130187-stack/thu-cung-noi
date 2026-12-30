@@ -50,7 +50,7 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
         config = next; active = visible; this.micReady = micReady
         if (next.voice && next.talk && visible && tts == null) startVoice()
         if (visible && next.talk) { sky.now(next.place); if (!was) planChat(FIRST_CHAT_MS) }
-        if (!visible) { main.removeCallbacks(chat); stopWaiting(); hush() } else if (!next.talk) main.removeCallbacks(chat)
+        if (!visible) { main.removeCallbacksAndMessages(null); stopWaiting(); hush(); stopVoice() } else if (!next.talk) main.removeCallbacks(chat)
         tune()
     }
 
@@ -63,7 +63,7 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
         active = false
         main.removeCallbacksAndMessages(null)
         ear.set(false)
-        tts?.shutdown(); tts = null; ttsReady = false
+        stopVoice()
     }
 
     private fun tune() = ear.set(active && config.wake && micReady && !wakeBroken && !screenOpen && !speaking)
@@ -156,7 +156,7 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
         // Máy để im lặng, đang gọi điện hay đang phát nhạc thì chỉ hiện chữ.
         if (!aloud || !config.voice || !ttsReady || audio.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.mode != AudioManager.MODE_NORMAL || audio.isMusicActive) return
         val engine = tts ?: return
-        engine.setPitch(when (who) { Species.BIRD -> 1.7f; Species.CAT, Species.CHICKEN, Species.DUCK -> 1.45f; Species.DOG, Species.CAPYBARA -> 0.85f; else -> 1.2f })
+        engine.setPitch(when (who) { Species.BIRD -> 1.7f; Species.CAT, Species.CHICKEN, Species.DUCK, Species.RABBIT -> 1.45f; Species.DOG, Species.CAPYBARA -> 0.85f; else -> 1.2f })
         speaking = true; tune()
         main.removeCallbacks(spoken); main.postDelayed(spoken, 15_000)
         engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "pet")
@@ -164,9 +164,14 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
 
     private fun hush() { tts?.stop(); main.removeCallbacks(spoken); speaking = false }
 
+    /** Trả lại bộ đọc của máy, để nó cũng được nghỉ. */
+    private fun stopVoice() { tts?.shutdown(); tts = null; ttsReady = false }
+
     private fun startVoice() {
-        tts = TextToSpeech(context) { status ->
-            val engine = tts ?: return@TextToSpeech
+        var mine: TextToSpeech? = null
+        mine = TextToSpeech(context) { status ->
+            val engine = mine ?: return@TextToSpeech
+            if (engine !== tts) return@TextToSpeech
             ttsReady = status == TextToSpeech.SUCCESS && engine.setLanguage(Locale.forLanguageTag("vi-VN")) >= TextToSpeech.LANG_AVAILABLE
             engine.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -178,6 +183,7 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
                 private fun end() { main.removeCallbacks(spoken); main.postDelayed(spoken, 300) }
             })
         }
+        tts = mine
     }
 
     private companion object {

@@ -69,5 +69,11 @@ enum class Species(
         Coat("Trắng", 0xFFFBF6EA.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFA62B.toInt(), ink = 0xFF6B4A35.toInt()),
         Coat("Nâu đỏ", 0xFFC4622D.toInt(), 0xFFF6D3A0.toInt(), 0xFFFFB437.toInt(), ink = 0xFF5B2413.toInt()),
         Coat("Gà con", 0xFFFFD84A.toInt(), 0xFFFFF3B0.toInt(), 0xFFFF9330.toInt(), ink = 0xFF7A4A12.toInt()),
+    )),
+    RABBIT("Thỏ", LureKind.CARROT, Weather.LEAVES, 62f, 450f, listOf(
+        Coat("Trắng", 0xFFFBF8F4.toInt(), 0xFFFFFFFF.toInt(), 0xFFF6B3BC.toInt(), ink = 0xFF6B4A4A.toInt()),
+        Coat("Xám khói", 0xFFA9A6B0.toInt(), 0xFFF3F1F4.toInt(), 0xFFEFA9B4.toInt()),
+        Coat("Nâu kem", 0xFFD9A874.toInt(), 0xFFFFF0DA.toInt(), 0xFFF0A7A2.toInt()),
+        Coat("Tai cụp", 0xFFC98C5E.toInt(), 0xFFFFF3E4.toInt(), 0xFFEFA39C.toInt()),
     ));
 }

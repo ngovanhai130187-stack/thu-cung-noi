@@ -4,7 +4,7 @@ import java.time.LocalDateTime
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-enum class Topic { BATTERY, DATE, TIME, WEATHER }
+enum class Topic { BATTERY, DATE, TIME, WEATHER, HOLIDAY }
 
 /** Thời tiết thật ở nơi người dùng chọn; [code] theo bảng mã WMO. */
 class SkyNow(val place: String, val temp: Double, val code: Int, val low: Double, val high: Double, val rainChance: Int)
@@ -17,7 +17,8 @@ class Chatter(private val random: Random = Random.Default) {
 
     fun pick(facts: Facts): Topic {
         if (facts.battery in 0..20 && !facts.charging && last != Topic.BATTERY) return Topic.BATTERY.also { last = it }
-        val can = Topic.entries.filter { it != last && (it != Topic.WEATHER || facts.sky != null) && (it != Topic.BATTERY || facts.battery >= 0) }
+        val can = Topic.entries.filter { it != last && (it != Topic.WEATHER || facts.sky != null) && (it != Topic.BATTERY || facts.battery >= 0) &&
+            (it != Topic.HOLIDAY || Holidays.next(facts.now.toLocalDate()).any { c -> c.days <= 45 }) }
         return can.random(random).also { last = it }
     }
 
@@ -31,6 +32,13 @@ class Chatter(private val random: Random = Random.Default) {
         }
         Topic.DATE -> "Hôm nay là ${DAYS[f.now.dayOfWeek.value - 1]}, ngày ${f.now.dayOfMonth} tháng ${f.now.monthValue}"
         Topic.TIME -> "Bây giờ là ${clock(f.now)}"
+        Topic.HOLIDAY -> Holidays.next(f.now.toLocalDate(), 6).let { all ->
+            val it = all.first()
+            // Tết Nguyên Đán đang tới gần thì luôn nhắc thêm.
+            val tet = all.firstOrNull { c -> c.holiday == Holiday.TET && c !== it && c.days <= 60 }
+            when (it.days) { 0 -> it.holiday.wish; 1 -> "Ngày mai là ${it.holiday.label} rồi"; else -> "Còn ${it.days} ngày nữa là ${it.holiday.label}" } +
+                (tet?.let { t -> ", còn ${t.days} ngày nữa tới Tết Nguyên Đán" } ?: "")
+        }
         Topic.WEATHER -> f.sky?.let {
             "${it.place} đang ${it.temp.roundToInt()} độ, ${sky(it.code)}" +
                 if (it.rainChance >= 50) ". Khả năng mưa ${it.rainChance}%, nhớ mang ô nhé" else ". Cả ngày từ ${it.low.roundToInt()} đến ${it.high.roundToInt()} độ"
@@ -58,6 +66,7 @@ class Chatter(private val random: Random = Random.Default) {
             Species.DUCK -> "Cạp cạp"
             Species.BIRD -> "Chíp chíp"
             Species.CHICKEN -> "Cục tác"
+            Species.RABBIT -> "Chụt chụt"
         }
 
         fun sky(code: Int) = when (code) {

@@ -10,6 +10,7 @@ import android.util.Log
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val config = PetSettings(context).load()
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Notes.updated(context)
         val wanted = when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> config.startOnBoot
             Intent.ACTION_MY_PACKAGE_REPLACED -> true

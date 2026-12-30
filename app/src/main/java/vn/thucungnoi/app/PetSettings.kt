@@ -28,6 +28,8 @@ data class PetConfig(
     val keyword: String = "",
     val talk: Boolean = true,
     val voice: Boolean = true,
+    /** Hiệu ứng và đồ đội đầu mùa lễ. */
+    val festive: Boolean = true,
     /** Nơi xem thời tiết, do người dùng gõ. */
     val place: String = "",
 ) {
@@ -76,6 +78,7 @@ class PetSettings(context: Context) {
             keyword = prefs.getString("keyword", null).orEmpty(),
             talk = prefs.getBoolean("talk", d.talk),
             voice = prefs.getBoolean("voice", d.voice),
+            festive = prefs.getBoolean("festive", d.festive),
             place = prefs.getString("place", null).orEmpty(),
         )
     }
@@ -99,6 +102,7 @@ class PetSettings(context: Context) {
             putString("keyword", c.keyword)
             putBoolean("talk", c.talk)
             putBoolean("voice", c.voice)
+            putBoolean("festive", c.festive)
             putString("place", c.place)
         }
         return c

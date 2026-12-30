@@ -34,6 +34,7 @@ object GlStage {
     private val counts = IntArray(Shape.entries.size)
     private val at = HashMap<String, Int>()
     private var broken = false
+    private val real = IntArray(2)
 
     private fun check(ok: Boolean, what: String) { if (!ok) throw IllegalStateException("$what lỗi 0x${Integer.toHexString(EGL14.eglGetError())}") }
 
@@ -87,7 +88,9 @@ object GlStage {
         // Không chờ nhịp màn hình ở đây, nếu không nhiều cửa sổ sẽ đợi lẫn nhau.
         EGL14.eglSwapInterval(display, 0)
         if (program == 0) load()
-        GLES20.glViewport(0, 0, w, h)
+        // Hệ thống có lúc tự đặt lại cỡ vùng vẽ, nên hỏi cỡ thật thay vì tự tính.
+        EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, real, 0); EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, real, 1)
+        GLES20.glViewport(0, 0, real[0], real[1])
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(program)
@@ -155,9 +158,9 @@ object GlStage {
     }
 }
 
-/** Khung trong suốt hiện hình 3D. Gọi [show] từ luồng giao diện; khung hình cũ chưa kịp vẽ thì bị bỏ qua. */
+/** Khung trong suốt hiện hình 3D; [quality] dưới 1 thì vẽ ít điểm ảnh hơn rồi phóng lên. Gọi [show] từ luồng giao diện; khung hình cũ chưa kịp vẽ thì bị bỏ qua. */
 @SuppressLint("ViewConstructor")
-class ModelView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
+open class ModelView(context: Context, private val quality: Float = 1f) : TextureView(context), TextureView.SurfaceTextureListener {
     private class Frame(val items: List<Placed>, val w: Int, val h: Int)
 
     private var surface: EGLSurface? = null // Chỉ dùng trên luồng vẽ.
@@ -173,15 +176,19 @@ class ModelView(context: Context) : TextureView(context), TextureView.SurfaceTex
     fun show(items: List<Placed>) {
         last = items
         if (!isAvailable || width == 0) return
+        surfaceTexture?.let { shrink(it, width, height) }
         if (waiting.getAndSet(Frame(items, width, height)) == null) GlStage.handler.post(draw)
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+        shrink(st, w, h)
         GlStage.handler.post { surface = GlStage.open(st) }
         last?.let { show(it) }
     }
 
-    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { last?.let { show(it) } }
+    private fun shrink(st: SurfaceTexture, w: Int, h: Int) { if (quality != 1f) st.setDefaultBufferSize((w * quality).toInt().coerceAtLeast(1), (h * quality).toInt().coerceAtLeast(1)) }
+
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { shrink(st, w, h); last?.let { show(it) } }
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
         GlStage.handler.post { surface?.let { GlStage.close(it) }; surface = null; st.release() }

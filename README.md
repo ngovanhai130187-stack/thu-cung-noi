@@ -1,6 +1,6 @@
 # Thú Cưng Nổi
 
-Đàn thú cưng 3D sống trên màn hình điện thoại Android, chạy vòng quanh phía trên mọi ứng dụng. Có mèo, chó, capybara, lợn, cánh cụt, gấu mèo, cua, vịt, chim và gà, chọn hiển thị từ 1 đến 10 con cùng lúc trong Cài đặt.
+Đàn thú cưng 3D sống trên màn hình điện thoại Android, chạy vòng quanh phía trên mọi ứng dụng. Có mèo, chó, capybara, lợn, cánh cụt, gấu mèo, cua, vịt, chim, gà và thỏ, chọn hiển thị từ 1 đến 11 con cùng lúc trong Cài đặt.
 
 - **Gọi mở ứng dụng:** bấm đúp vào con vật, đọc tên ứng dụng. Nghe ra tên là nó chạy tới bấm mở liền; bạn ngừng nói khoảng 2 giây thì nó cũng thôi nghe. Mở được cả trang cài đặt của máy: Wi-Fi, Bluetooth, âm thanh, màn hình, pin…
 - **Gọi bằng từ khóa:** bật **Nghe từ khóa** rồi nói “Mướp ơi mở Zalo” hoặc “gà ơi, mấy giờ rồi”. Chỉ con đang hiển thị mới trả lời.
@@ -8,13 +8,14 @@
 - **Chuồng:** chuồng gỗ, nhà nấm hoặc lều tuyết. Chạm để gọi cả đàn về ngủ hay thả ra.
 - **Đồ dụ:** để máy yên 5 giây thì cá, xương, cà rốt, dưa, bánh quy, sâu hoặc bướm hiện ra dụ cả đàn chạy tới. Chạm màn hình là biến mất.
 - **Thời tiết:** cũng lúc máy yên, mỗi con có lá rơi, gió hoặc mưa riêng quanh mình; đổi được cho từng con.
+- **Ngày lễ:** tới gần Giáng sinh, Tết Dương lịch, Tết Nguyên Đán, Giỗ Tổ, 30/4, Quốc khánh, Trung thu… cả đàn đội mũ, màn hình có tuyết, pháo hoa, hoa đào hoa mai, đèn lồng. Hiện vài giây lúc mở khóa và từng đợt lúc máy rảnh, chạm vẫn xuyên qua. Xem thử được trong Cài đặt.
 - **Đồ chơi:** chấm laser, bóng và cuộn len.
 
 ### [⬇ Tải bản mới nhất (APK)](https://github.com/ngovanhai130187-stack/thu-cung-noi/releases/latest/download/ThuCungNoi.apk)
 
 Cần Android 12 trở lên, chạy được trên Android 17. [Xem mọi phiên bản](https://github.com/ngovanhai130187-stack/thu-cung-noi/releases)
 
-<img src="docs/man-hinh.png" width="720" alt="Màn cài đặt, và đàn thú cưng 3D trên màn hình chính">
+<img src="docs/man-hinh.png" width="720" alt="Màn cài đặt, đàn thú cưng đón năm mới trên màn hình chính, và cảnh Tết">
 
 ## Cài đặt
 
@@ -24,12 +25,14 @@ Cần Android 12 trở lên, chạy được trên Android 17. [Xem mọi phiên
 
 ## Cập nhật
 
-Từ bản 2.1.0, mỗi lần mở ứng dụng nó tự xem có bản mới không. Có thì bấm **Cập nhật ngay**, ứng dụng tải về rồi Android hỏi lại trước khi cài đè; mọi lựa chọn vẫn giữ nguyên.
+Ứng dụng tự xem có bản mới không, lúc bạn mở nó và nhiều nhất nửa ngày một lần lúc mở khóa máy. Có thì nó báo; bấm **Cập nhật ngay** là tải và cài ngay trong ứng dụng, không cần vào GitHub. Android thường không hỏi thêm; nếu hỏi thì bấm **Cập nhật**. Mọi lựa chọn vẫn giữ nguyên.
 
-Tính năng này chỉ chạy khi repo ở chế độ công khai, vì ứng dụng xem trang Releases mà không đăng nhập.
+Nguồn tải là trang Releases của repo này. Khi trang đó không mở được, ví dụ repo đang riêng tư, ứng dụng lấy từ [kho dự phòng](https://github.com/ngovanhai130187-stack/FlipAFKHub/tree/claude/confident-ramanujan-1z9abo/thu-cung-noi/phat-hanh) và so mã SHA-256. Android từ chối tệp khác khóa ký hoặc cũ hơn.
 
-## Quyền riêng tư
+## Quyền riêng tư và pin
 
+- Không thu thập dữ liệu, không tài khoản, không quảng cáo, không theo dõi. Mọi lựa chọn chỉ nằm trong máy và không đưa vào bản sao lưu của Google.
+- Tắt màn hình hay còn ở màn khóa thì ứng dụng nghỉ: không vẽ, không nghe, không nói. Máy bật tiết kiệm pin thì vẽ thưa lại, bỏ thời tiết và cảnh lễ.
 - Ứng dụng dùng mạng để xem và tải bản mới từ trang GitHub này, và để hỏi thời tiết nếu bạn đã gõ tên nơi ở. Khi đó chỉ tên nơi ấy được gửi tới [Open-Meteo](https://open-meteo.com/) (dữ liệu CC BY 4.0). Nó không xin vị trí, không dùng Trợ năng và không đọc nội dung màn hình.
 - Micro chỉ bật khi bạn gọi con vật, trừ khi bạn tự bật **Nghe từ khóa** (mặc định tắt). Khi đó micro nghe liên tục, tốn pin hơn, tạm dừng lúc gọi điện hay phát nhạc. Giọng nói do dịch vụ nhận giọng nói của điện thoại xử lý, có thể gửi qua mạng tùy máy. Không cho dùng micro thì có ô để gõ tên ứng dụng.
 - Ứng dụng chỉ xem tên các ứng dụng đã cài để mở theo lời bạn.
@@ -40,6 +43,8 @@ Tính năng này chỉ chạy khi repo ở chế độ công khai, vì ứng d�
 2. Đẩy lên nhánh `main`. GitHub Actions tự kiểm thử, build, ký và đăng APK lên trang Releases.
 
 Không tăng số thì chỉ kiểm thử và build, không đăng gì.
+
+Khi repo này còn riêng tư, chép thêm APK vào kho dự phòng dưới tên `ThuCungNoi-<số bản>.apk` rồi sửa `latest.json` ở đó: `{"version": "2.2.0", "sha256": "…"}`.
 
 ## Nguồn gốc
 
@@ -67,7 +72,8 @@ APK nằm ở `app/build/outputs/apk/release/app-release.apk`, ký bằng khóa 
 | `AppMatcher.kt`, `Apps.kt`, `ListenActivity.kt` | Nghe tên, tìm ứng dụng hay trang cài đặt khớp nhất rồi mở |
 | `WakeWord.kt`, `WakeEar.kt` | Nghe từ khóa gọi con vật |
 | `Chatter.kt`, `Talker.kt`, `Sky.kt` | Lời con vật nói, giọng đọc, thời tiết |
-| `Updater.kt` | Xem, tải và cài bản mới |
+| `Holidays.kt`, `Scenery.kt`, `SceneView.kt` | Ngày lễ và âm lịch Việt Nam, phong cảnh nền, cảnh lễ, mũ |
+| `Updater.kt`, `Notes.kt` | Xem, tải và cài bản mới; thông báo |
 | `PetOverlay.kt`, `PetService.kt` | Cửa sổ nổi, dịch vụ nền và thông báo |
 | `MainActivity.kt`, `StageView.kt` | Màn cài đặt và khung chơi thử |
 

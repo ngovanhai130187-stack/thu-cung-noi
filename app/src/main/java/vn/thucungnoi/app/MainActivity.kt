@@ -1,11 +1,13 @@
 package vn.thucungnoi.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -49,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,8 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +76,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import kotlinx.coroutines.delay
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -192,17 +201,29 @@ private fun SettingsScreen(
     updater: Updater,
     micAllowed: Boolean,
 ) {
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
+    val night = isSystemInDarkTheme()
+    val today = LocalDate.now()
+    val season = remember(today, config.festive) { if (config.festive) Holidays.season(today)?.holiday else null }
+    /** Ngày lễ người dùng bấm xem thử. */
+    var preview by remember { mutableStateOf<Holiday?>(null) }
+    val saver = LocalContext.current.getSystemService(PowerManager::class.java).isPowerSaveMode
+    Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize().background(sky(night))) {
+        val show = (preview ?: season)?.show
+        AndroidView({ SceneView(it, if (saver) 1000L else 50L) }, Modifier.fillMaxSize(), update = { v ->
+            v.scene = { w, h, t -> listOf(Placed(Scenery.sky(1f, tall(w, h), 0.62f, t, night, show), w / 2, h, w), Placed(Scenery.backdrop(tall(w, h), t, night, show), w / 2, h, w)) }
+        })
         Box(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text("Thú Cưng Nổi", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 UpdateBanner(updater)
-                Stage(config)
-                SwitchRow("Cho ra màn hình", "Cả đàn chạy trên mọi ứng dụng", config.enabled && canDraw, onToggle)
-                if (!canDraw) PermissionNote(onAskOverlay, onAppInfo)
+                Stage(config, preview ?: season, night)
+                Card {
+                    SwitchRow("Cho ra màn hình", "Cả đàn chạy trên mọi ứng dụng", config.enabled && canDraw, onToggle)
+                    if (!canDraw) PermissionNote(onAskOverlay, onAppInfo)
+                }
 
                 Section("Đàn của bạn") {
                     CountRow(config.flock.size) { onChange(config.withCount(it)) }
@@ -291,6 +312,15 @@ private fun SettingsScreen(
                     Note("Sau 5 giây không chạm, đồ dụ hiện ra và mỗi con có thời tiết riêng quanh mình. Chạm lại là biến mất ngay. Đang bật đồ chơi thì không thả đồ dụ.")
                 }
 
+                Section("Ngày lễ") {
+                    SwitchRow("Hiệu ứng ngày lễ", "Tới gần ngày lễ thì cả đàn đội mũ và màn hình có cảnh riêng", config.festive) { onChange(config.copy(festive = it)) }
+                    Holidays.next(today, 3).forEach { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(it.holiday.label); Note(it.whenText) } }
+                    Note("Cảnh lễ hiện vài giây khi mở khóa và từng đợt ngắn lúc máy rảnh, chạm là tan. Ngày âm lịch được tính ngay trên máy. Xem thử:")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Holiday.entries.forEach { h -> FilterChip(preview == h, { preview = if (preview == h) null else h }, { Text(h.label.replaceFirstChar { c -> c.uppercase() }) }) }
+                    }
+                }
+
                 Section("Tính nết") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Energy.entries.forEach { e ->
@@ -317,7 +347,7 @@ private fun SettingsScreen(
                             UpdateState.UpToDate -> "Bạn đang dùng bản ${updater.current}, mới nhất."
                             is UpdateState.Ready -> "Bạn đang dùng bản ${updater.current}. Đã có bản ${u.version}."
                             is UpdateState.Failed -> "Bạn đang dùng bản ${updater.current}. ${u.why}"
-                            else -> "Bạn đang dùng bản ${updater.current}. Ứng dụng tự xem bản mới mỗi khi bạn mở nó."
+                            else -> "Bạn đang dùng bản ${updater.current}. Ứng dụng tự xem có bản mới không và tải ngay tại đây, không cần vào GitHub."
                         },
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -325,14 +355,36 @@ private fun SettingsScreen(
                         TextButton(onReleases) { Text("Mở trang tải") }
                     }
                 }
-                Text(
-                    "Ứng dụng chỉ dùng mạng để tải bản mới từ GitHub và xem thời tiết ở nơi bạn gõ. Ứng dụng không đọc được nội dung màn hình. Ứng dụng chỉ xem tên các app đã cài để mở theo lời bạn.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Section("Riêng tư và pin") {
+                    Hint("Không thu thập dữ liệu", "Không tài khoản, không quảng cáo, không theo dõi. Mọi lựa chọn chỉ nằm trong máy này và mất khi gỡ ứng dụng.")
+                    Hint("Chỉ dùng mạng cho hai việc", "Xem và tải bản mới từ GitHub; hỏi thời tiết ở nơi bạn gõ. Lời bạn nói do dịch vụ giọng nói của điện thoại xử lý, ứng dụng không ghi âm hay lưu lại.")
+                    Hint("Không đọc màn hình", "Không dùng Trợ năng, không xin vị trí, danh bạ hay ảnh. Chỉ xem tên các app đã cài để mở theo lời bạn.")
+                    Hint("Tắt màn hình là nghỉ hẳn", "Không vẽ, không nghe, không nói cho tới khi bạn mở khóa. Máy bật tiết kiệm pin thì vẽ thưa lại, bỏ thời tiết và cảnh lễ.")
+                }
+                // Chừa chỗ để thấy phong cảnh ở cuối trang.
+                Spacer(Modifier.height(140.dp))
             }
         }
+        preview?.let { h ->
+            LaunchedEffect(h) { delay(9000); preview = null }
+            Festival(h) { preview = null }
+        }
     }
+}
+
+private fun sky(night: Boolean) = Brush.verticalGradient(
+    if (night) listOf(Color(0xFF141C3F), Color(0xFF33407A), Color(0xFF6A5F93)) else listOf(Color(0xFF7CC8F5), Color(0xFFD9F1FB), Color(0xFFFFF3D9)),
+)
+
+/** Xem thử cảnh lễ phủ cả màn hình, chạm để tắt. */
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun Festival(holiday: Holiday, onEnd: () -> Unit) {
+    AndroidView(
+        { SceneView(it, 33L).apply { alpha = 0.9f; setOnTouchListener { _, _ -> onEnd(); true } } },
+        Modifier.fillMaxSize().semantics { contentDescription = "Xem thử cảnh ${holiday.label}" },
+        update = { v -> v.scene = { w, h, t -> listOf(Placed(Scenery.festival(holiday.show, (t * 1.3f).coerceAtMost(1f), t + 20f, tall(w, h), true), w / 2, h, w)) } },
+    )
 }
 
 /** Chỉ hiện khi có bản mới hoặc đang cập nhật dở. */
@@ -357,7 +409,7 @@ private fun UpdateBanner(updater: Updater) {
                 Text("Đang tải ${(u.done * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator({ u.done }, Modifier.fillMaxWidth())
             }
-            is UpdateState.Installing -> Text("Bấm Cập nhật trong hộp thoại của Android để cài.", style = MaterialTheme.typography.bodyMedium)
+            is UpdateState.Installing -> Text("Đang cài, ứng dụng sẽ tự đóng rồi bạn mở lại là xong. Nếu Android hỏi thì bấm Cập nhật.", style = MaterialTheme.typography.bodyMedium)
             else -> {
                 Text((u as? UpdateState.Failed)?.why ?: "Cài đè lên bản cũ, mọi lựa chọn vẫn giữ nguyên.", style = MaterialTheme.typography.bodyMedium)
                 Button({ updater.install(version) }) { Text("Cập nhật ngay") }
@@ -388,10 +440,19 @@ private fun PermissionNote(onAskOverlay: () -> Unit, onAppInfo: () -> Unit) {
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Card {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         content()
     }
+}
+
+/** Khung gần đục, để chữ dễ đọc trên nền phong cảnh. */
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { content() }
 }
 
 @Composable
@@ -479,12 +540,12 @@ private fun MemberRow(member: Member, onChange: (Member) -> Unit) {
 }
 
 @Composable
-private fun Stage(config: PetConfig) {
+private fun Stage(config: PetConfig, holiday: Holiday?, night: Boolean) {
     AndroidView(
         ::StageView,
         Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer)
+            .background(sky(night))
             .semantics { contentDescription = "Khung chơi thử với đàn thú cưng" },
-        update = { it.config = config },
+        update = { it.config = config; it.holiday = holiday; it.night = night },
     )
 }

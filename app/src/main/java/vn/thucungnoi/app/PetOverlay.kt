@@ -19,14 +19,15 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Chỗ đặt mô hình con vật trong khung có tâm (cx, cy); mọi số là điểm ảnh. */
-fun placedPet(sim: PetSim, who: Member, weather: Float, cx: Float, cy: Float, size: Float) =
-    Placed(Models.pet(sim, who.style) + Models.weather(who.weather, weather, sim.clock), cx, cy + size * 0.44f, size * 0.88f)
+fun placedPet(sim: PetSim, who: Member, weather: Float, cx: Float, cy: Float, size: Float, hat: Hat = Hat.NONE) =
+    Placed(Models.pet(sim, who.style, hat) + Models.weather(who.weather, weather, sim.clock), cx, cy + size * 0.44f, size * 0.88f)
 
 fun placedHouse(kind: House, guests: Int, t: Float, cx: Float, cy: Float, size: Float) =
     Placed(Models.house(kind, guests, t), cx, cy + size * 0.55f, size * 1.12f)
@@ -52,6 +53,15 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         background = GradientDrawable().apply { setColor(0xF7FFFFFF.toInt()); cornerRadius = 16 * dp; setStroke((1 * dp).roundToInt(), 0x33000000) }
         setOnClickListener { saying = null; kick() }
     }, "Lời nói")
+    /** Cảnh lễ phủ cả màn hình, chạm xuyên qua được. */
+    private val festival = Floating(ModelView(context, 0.75f), "Cảnh ngày lễ", through = true)
+    private var today: LocalDate? = null
+    private var season: Coming? = null
+    private var festK = 0f
+    private var festDrawnAt = 0L
+    private var greetFor = 0f
+    /** Máy đang tiết kiệm pin: vẽ thưa hơn, bỏ thời tiết và cảnh lễ. */
+    var saver = false
     private var saying: PetSim? = null
     private var sayingUntil = 0L
     private val handler = android.os.Handler(context.mainLooper)
@@ -76,6 +86,34 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         if (next == config) return
         configure(next)
         kick()
+    }
+
+    /** Vừa mở khóa trong mùa lễ thì cảnh lễ hiện vài giây, cách nhau ít nhất nửa giờ. */
+    fun greet() {
+        val now = SystemClock.elapsedRealtime()
+        if (!alive || greetedAt != 0L && now - greetedAt < GREET_EVERY_MS) return
+        measure()
+        if (season == null || !config.festive || saver) return
+        greetedAt = now; greetFor = GREET_S
+        kick()
+    }
+
+    private val hat get() = if (config.festive) season?.holiday?.hat ?: Hat.NONE else Hat.NONE
+
+    /** Hiện lúc vừa mở khóa và từng đợt ngắn khi máy rảnh; người dùng chạm là tan đi. */
+    private fun drawFestival(dt: Float, now: Long) {
+        val s = season?.takeIf { config.festive && !saver }
+        if (greetFor > 0f) { greetFor -= dt; if (world.sinceTouch < 0.3f && greetFor < GREET_S - 2.5f) greetFor = 0f }
+        val idle = world.sinceTouch - World.IDLE_AFTER
+        val on = s != null && (greetFor > 0f || idle > 0f && idle < 3 * FEST_CYCLE && idle % FEST_CYCLE < FEST_SPELL && world.errand == null && world.listener == null)
+        festK = (festK + (if (on) dt else -dt * 1.6f) / 0.8f).coerceIn(0f, 1f)
+        val show = s?.holiday?.show
+        festival.sync(festK > 0f && show != null, festival.wide / 2, festival.tall / 2)
+        if (festK <= 0f || show == null || now - festDrawnAt < 30_000_000L) return
+        festDrawnAt = now
+        val w = festival.view.width.toFloat(); val h = festival.view.height.toFloat()
+        // Pháo hoa ngày Tết chỉ bắn quanh giao thừa.
+        if (w > 0f) festival.view.show(listOf(Placed(Scenery.festival(show, festK, world.clock, tall(w, h), s.days in -3..1), w / 2, h, w)))
     }
 
     fun heardVolume() { world.heardVolume(); kick() }
@@ -116,7 +154,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         alive = false
         Choreographer.getInstance().removeFrameCallback(frame)
         handler.removeCallbacksAndMessages(null)
-        (pets.values + toy + lure + house + badge + bubble).forEach { it.drop() }
+        (pets.values + toy + lure + house + badge + bubble + festival).forEach { it.drop() }
         sounds.close()
     }
 
@@ -151,6 +189,9 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     /** Vùng con vật được đi lại: toàn màn hình trừ thanh hệ thống và phần khuyết. */
     private fun measure() {
         val m = wm.currentWindowMetrics
+        festival.resize(m.bounds.width() / dp, m.bounds.height() / dp)
+        val day = LocalDate.now()
+        if (day != today) { today = day; season = Holidays.season(day) }
         val i = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         world.setBounds(
             i.left / dp, i.top / dp,
@@ -160,18 +201,25 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
 
     private fun tick(now: Long) {
         if (!alive) return
+        Choreographer.getInstance().removeFrameCallback(frame)
+        // Màn 120 Hz thì vẽ 60 hình một giây là đủ mượt; tiết kiệm pin thì 30.
+        if (lastFrame != 0L && now - lastFrame < (if (saver) 28_000_000L else 10_500_000L)) { Choreographer.getInstance().postFrameCallback(frame); return }
         val dt = if (lastFrame == 0L) 0f else (now - lastFrame) / 1e9f
         lastFrame = now
         // Thanh điều hướng có thể đổi chiều cao mà cửa sổ nổi không được báo.
         if (now - measuredAt > REMEASURE_NS) { measuredAt = now; measure() }
         world.step(dt)
         if (!alive) return
+        drawFestival(dt.coerceAtMost(0.1f), now)
         moveWindows()
+        // Trong lúc chạy ở trên có thể đã có lời gọi vẽ gấp; giữ đúng một lượt chờ.
+        Choreographer.getInstance().removeFrameCallback(frame); handler.removeCallbacks(slowTick)
         // Ngồi yên và ngủ thì vẽ thưa để đỡ tốn pin.
         if (world.busy) Choreographer.getInstance().postFrameCallback(frame)
         else {
             val asleep = world.pets.all { it.act == Act.SLEEP || it.act == Act.INSIDE } && world.lure == null
-            handler.postDelayed(slowTick, if (world.weather > 0f && config.members.any { it.weather != Weather.NONE }) 28 else if (asleep) 140 else 55)
+            val lively = festK > 0f || greetFor > 0f || !saver && world.weather > 0f && config.members.any { it.weather != Weather.NONE }
+            handler.postDelayed(slowTick, (if (lively) 28L else if (asleep) 140L else 55L) * if (saver) 2 else 1)
         }
     }
 
@@ -214,7 +262,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     }
 
     /** Một cửa sổ nổi, chỉ được thêm vào khi cần lần đầu; lúc ẩn thì không chắn chạm. */
-    private inner class Floating<V : View>(val view: V, name: String) {
+    private inner class Floating<V : View>(val view: V, name: String, through: Boolean = false) {
         private var added = false
         private var changed = true
         private val lp = WindowManager.LayoutParams(
@@ -224,12 +272,14 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                if (through) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
             @SuppressLint("RtlHardcoded")
             gravity = Gravity.TOP or Gravity.LEFT
             title = name
+            // Android chặn chạm vào ứng dụng bên dưới nếu cửa sổ phủ lên đậm quá 80%.
+            if (through) alpha = 0.78f
             fitInsetsTypes = 0
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             if (Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
@@ -278,7 +328,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         }
 
         fun draw3d() {
-            model.show(listOf(placedPet(sim, config.member(sim.species), if (sim.act == Act.HELD) 0f else world.weather, width / 2f, height / 2f, config.size * dp)))
+            model.show(listOf(placedPet(sim, config.member(sim.species), if (sim.act == Act.HELD || saver) 0f else world.weather, width / 2f, height / 2f, config.size * dp, hat)))
             top.invalidate()
         }
 
@@ -387,6 +437,12 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     }
 
     private companion object {
+        /** Giữ chung cho cả tiến trình, vì cửa sổ bị dựng lại mỗi lần xoay máy hay ẩn hiện. */
+        var greetedAt = 0L
+        const val GREET_EVERY_MS = 30 * 60_000L
+        const val GREET_S = 7f
+        const val FEST_CYCLE = 120f
+        const val FEST_SPELL = 24f
         const val PET_BOX = 1.4f
         const val HOUSE_BOX = 1.9f
         const val TOY_BOX = 48f

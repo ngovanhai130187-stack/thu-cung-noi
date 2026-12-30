@@ -28,6 +28,7 @@ class TalkTest {
         fun ask(s: String) = (AppMatcher.understand(listOf(s), listOf(AppEntry("Thời tiết", "w", "M"), AppEntry("Pinterest", "p", "M"))) as? Command.Ask)?.topic
         assertEquals(Topic.BATTERY, ask("pin còn bao nhiêu")); assertEquals(Topic.WEATHER, ask("thời tiết hôm nay thế nào"))
         assertEquals(Topic.TIME, ask("mấy giờ rồi")); assertEquals(Topic.DATE, ask("hôm nay ngày mấy")); assertEquals(Topic.DATE, ask("hôm nay thứ mấy"))
+        assertEquals(Topic.HOLIDAY, ask("còn mấy ngày nữa tới Tết")); assertEquals(Topic.HOLIDAY, ask("sắp tới có lễ gì"))
         assertNull(ask("mở thời tiết")); assertNull(ask("mở pinterest"))
     }
 
@@ -38,6 +39,7 @@ class TalkTest {
         val c = Chatter(Random(1))
         assertEquals("Meo! Pin còn 45% nhé", c.line(Topic.BATTERY, facts(), Species.CAT))
         assertEquals("Gâu gâu! Hôm nay là thứ Ba, ngày 29 tháng 12", c.line(Topic.DATE, facts(), Species.DOG))
+        assertEquals("Chụt chụt! Còn 3 ngày nữa là Tết Dương lịch, còn 39 ngày nữa tới Tết Nguyên Đán", c.line(Topic.HOLIDAY, facts(), Species.RABBIT))
         assertEquals("Cục tác! Bây giờ là 4 giờ 5 chiều", c.line(Topic.TIME, facts(), Species.CHICKEN))
         assertEquals("Cạp cạp! Hà Nội đang 24 độ, có mưa nhỏ. Khả năng mưa 70%, nhớ mang ô nhé", c.line(Topic.WEATHER, facts(sky = sky), Species.DUCK))
     }
