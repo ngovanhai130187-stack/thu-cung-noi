@@ -111,12 +111,12 @@ class ListenActivity : ComponentActivity() {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(status, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
-                        typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text("Hoặc gõ tên ứng dụng") }, singleLine = true,
+                        typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text("Gõ tên ứng dụng, hoặc “bắn pháo hoa”") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { obey(listOf(typed)) }),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton(::finish) { Text("Đóng") }
-                        Button({ obey(listOf(typed)) }, enabled = typed.isNotBlank()) { Text("Mở") }
+                        Button({ obey(listOf(typed)) }, enabled = typed.isNotBlank()) { Text("Làm") }
                     }
                 }
             }
@@ -126,7 +126,7 @@ class ListenActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun remember0() = androidx.compose.runtime.remember { MutableInteractionSource() }
 
-    private fun listen(prompt: String = "Đang nghe, bạn đọc tên ứng dụng nhé") {
+    private fun listen(prompt: String = "Đang nghe, bạn đọc tên ứng dụng hoặc bảo mình diễn nhé") {
         if (isFinishing) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             type("Máy chưa có dịch vụ nhận giọng nói. Bạn có thể gõ tên ứng dụng.")
@@ -150,7 +150,8 @@ class ListenActivity : ComponentActivity() {
             if (said.isEmpty() || !listening) return
             later.removeCallbacks(silence)
             status = "“${said.first()}”"
-            pause.heard(said, AppMatcher.pause(said.first(), apps))
+            val call = called(said)
+            pause.heard(said, if (call == null) AppMatcher.pause(said.first(), apps) else if (call.rest.isBlank()) 1200L else AppMatcher.pause(call.rest, apps))
         }
         override fun onError(error: Int) {
             if (sending) return
@@ -192,16 +193,23 @@ class ListenActivity : ComponentActivity() {
     private fun again(why: String) {
         if (typing) { status = why; return }
         if (++tries < MAX_TRIES) { status = why; later.postDelayed({ listen(why) }, 700) }
-        else { status = "Chưa nghe được tên ứng dụng. Bấm đúp vào con vật để gọi lại."; later.postDelayed(::finish, 2500) }
+        else { status = "Chưa nghe rõ lời bạn. Bấm đúp vào con vật để gọi lại."; later.postDelayed(::finish, 2500) }
     }
 
-    private fun obey(spoken: List<String>) {
+    /** Người dùng có thể vẫn nói cả tên con vật: "cua ơi bắn pháo hoa". */
+    private fun called(spoken: List<String>): Call? = PetSettings(this).load().let { WakeWord.find(spoken, it.members, it.keyword) }
+
+    private fun obey(heard: List<String>) {
+        val call = called(heard)
+        if (call != null && call.rest.isBlank()) { again("Dạ, mình nghe đây!"); return }
+        val spoken = call?.let { listOf(it.rest) } ?: heard
         when (val c = AppMatcher.understand(spoken, apps)) {
             null -> again("Không thấy ứng dụng “${spoken.firstOrNull().orEmpty()}”, bạn đọc lại nhé")
             is Command.Unsure -> again("${c.apps.take(3).joinToString(" hay ") { it.label }}? Bạn đọc đủ tên nhé")
             is Command.Ask -> if (PetService.running?.answer(c.topic) == true) finish() else again("Bật Cho ra màn hình trước để con vật trả lời nhé")
-            Command.GoHome -> { PetService.running?.callHome(); finish() }
-            Command.ComeOut -> { PetService.running?.letOut(); finish() }
+            is Command.Do -> if (PetService.running?.perform(call?.species, if (call?.all == true) Command.Do(c.trick, c.times, all = true) else c) == true) finish() else again("Bật Cho ra màn hình trước để con vật diễn nhé")
+            Command.GoHome -> { PetService.running?.callHome(call?.species); finish() }
+            Command.ComeOut -> { PetService.running?.letOut(call?.species); finish() }
             is Command.Open -> send(c.app)
         }
     }

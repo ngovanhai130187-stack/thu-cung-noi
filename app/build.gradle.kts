@@ -4,7 +4,7 @@ plugins {
 }
 
 // Muốn phát hành bản mới thì tăng số này rồi đẩy lên nhánh main.
-val appVersion = "2.2.0"
+val appVersion = "2.3.0"
 
 android {
     namespace = "vn.thucungnoi.app"

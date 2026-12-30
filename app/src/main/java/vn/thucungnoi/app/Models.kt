@@ -16,7 +16,28 @@ object Models {
 
     // ---- Con vật ----
 
-    fun pet(sim: PetSim, coat: Coat, hat: Hat = Hat.NONE): FloatArray {
+    /** Bộ lộc: vàng óng, điểm đỏ, con nào mặc cũng hợp. */
+    private val LUCKY = Coat("Lộc", 0xFFFFC21C.toInt(), 0xFFFFF2B8.toInt(), 0xFFF0452F.toInt(), ink = 0xFF7A3412.toInt())
+
+    private val PetSim.showing get() = act == Act.SPIN || act == Act.JUMP || act == Act.FLIP || act == Act.DANCE || act == Act.WAVE
+
+    /** Tay bên [k] giơ cao tới đâu, 0 đến 1, khi chào và khi diễn. */
+    private fun raise(sim: PetSim, k: Int): Float = when (sim.act) {
+        Act.TAP -> if (k > 0) sin(min(sim.actTime / 0.8f, 1f) * PI.toFloat()) else 0f
+        Act.WAVE -> min(1f, sim.actTime * 5f) * if (k > 0) 1f else 0.35f
+        Act.DANCE -> 0.5f + 0.5f * sin(sim.actTime * 8.4f + if (k > 0) 0f else PI.toFloat())
+        Act.JUMP, Act.FLIP -> 0.7f
+        Act.SPIN -> 0.4f
+        else -> 0f
+    }
+
+    fun pet(sim: PetSim, own: Coat, season: Hat = Hat.NONE): FloatArray {
+        val hat = sim.guise.hat ?: season
+        val coat = when (sim.guise) {
+            Guise.LUCKY -> LUCKY
+            Guise.COLOR -> sim.species.coats.let { it[(it.indexOf(own) + 1) % it.size] }
+            else -> own
+        }
         val r = Rig(hat)
         val t = sim.clock
         val lift = when (sim.act) {
@@ -25,7 +46,10 @@ object Models {
             else -> 0f
         }
         if (sim.act != Act.HELD) r.part(Shape.DISC, 0f, 0.005f, 0f, 0.42f - lift * 0.4f, 1f, 0.40f - lift * 0.4f, 0, Skin.SHADOW)
+        if (sim.guise == Guise.LUCKY) fortune(r, t)
         r.move(0f, lift, 0f)
+        if (sim.roll != 0f) { r.move(0f, 0.5f, 0f); r.turnX(sim.roll); r.move(0f, -0.5f, 0f) }
+        if (sim.act == Act.DANCE) r.turnZ(sin(sim.actTime * 4.2f) * 9f)
         // Thu nhỏ một chút để tai thỏ nằm trọn trong khung.
         if (sim.species == Species.RABBIT) r.scale(0.90f)
         // Cua đi ngang, nên lúc chạy nó xoay người vuông góc với hướng đi.
@@ -112,23 +136,23 @@ object Models {
     private fun sitting(r: Rig, sim: PetSim, s: Species, b: Build, c: Coat, t: Float) {
         val breathe = 1f + sin(t * 2.2f) * 0.012f
         val petted = sim.act == Act.PETTED; val dizzy = sim.act == Act.DIZZY; val tap = sim.act == Act.TAP
-        tail(r, s, c, 0f, 0.13f, -b.bh * 1.05f, t, if (petted || tap) 1f else 0.1f)
+        tail(r, s, c, 0f, 0.13f, -b.bh * 1.05f, t, if (petted || tap || sim.showing) 1f else 0.1f)
         r.part(Shape.BALL, 0f, 0.31f, -0.03f, b.bw * 1.1f, 0.315f * breathe, b.bh * 1.12f, c.base, bodySkin(c), c.accent, c.light, 0f, 0.1f, 1f, 0.78f)
         for (k in intArrayOf(-1, 1)) {
             r.part(Shape.BALL, k * b.bw * 0.86f, 0.13f, 0.02f, 0.105f, 0.125f, 0.15f, c.base)
             r.part(Shape.BALL, k * b.bw * 0.95f, 0.05f, 0.17f, 0.07f, 0.05f, 0.11f, sock(s, c))
         }
-        leg(r, -0.09f, 0.29f, 0.16f, 0.29f, 4f, s, b, c)
-        val wave = if (tap) sin(min(sim.actTime / 0.8f, 1f) * PI.toFloat()) else 0f
-        r.group {
-            move(0.09f + wave * 0.08f, 0.29f + wave * 0.06f, 0.16f + wave * 0.04f)
-            turnZ(wave * 32f); turnX(-wave * (118f + sin(t * 18f) * 12f))
+        val wave = raise(sim, 1)
+        for (k in intArrayOf(-1, 1)) r.group {
+            val up = raise(sim, k)
+            move(k * (0.09f + up * 0.08f), 0.29f + up * 0.06f, 0.16f + up * 0.04f)
+            turnZ(k * up * 32f); turnX(-up * (118f + sin(t * 18f) * 12f))
             leg(this, 0f, 0f, 0f, 0.29f, 4f, s, b, c)
         }
         r.group {
             move(0f, 0.74f + (breathe - 1f), 0.05f)
             turnZ(when { dizzy -> sin(t * 7f) * 14f; petted -> sin(t * 5f) * 8f; tap -> wave * 9f; else -> sin(t * 0.7f) * 2.5f })
-            head(this, s, b, c, when { dizzy -> Eyes.DIZZY; petted || tap -> Eyes.HAPPY; else -> blink(t) }, t)
+            head(this, s, b, c, when { dizzy -> Eyes.DIZZY; petted || tap || sim.showing -> Eyes.HAPPY; else -> blink(t) }, t)
         }
     }
 
@@ -346,6 +370,7 @@ object Models {
             Act.PETTED -> { r.turnZ(sin(t * 5f) * 7f); flap = 42f; eyes = Eyes.HAPPY }
             Act.DIZZY -> { r.turnZ(sin(t * 7f) * 11f); flap = 62f; eyes = Eyes.DIZZY }
             Act.HELD -> { r.turnZ(sin(t * 5f) * 6f); flap = 78f + sin(t * 18f) * 30f; eyes = Eyes.WIDE }
+            Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> { flap = 62f + sin(sim.actTime * 18f) * 34f; eyes = Eyes.HAPPY }
             Act.SLEEP -> { r.scale(1.08f, 0.86f + sin(t * 1.6f) * 0.015f, 1.08f); flap = 5f; eyes = Eyes.CLOSED }
             else -> Unit
         }
@@ -383,7 +408,7 @@ object Models {
         val asleep = act == Act.SLEEP
         val eyes = when (act) {
             Act.SLEEP -> Eyes.CLOSED; Act.DIZZY -> Eyes.DIZZY; Act.HELD -> Eyes.WIDE
-            Act.TAP, Act.PETTED, Act.EAT -> Eyes.HAPPY; else -> blink(t)
+            Act.TAP, Act.PETTED, Act.EAT, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> Eyes.HAPPY; else -> blink(t)
         }
         val y = when { asleep -> 0.25f; act == Act.HELD -> 0.46f; else -> 0.35f + (if (moving) abs(sin(p)) * 0.035f else sin(t * 2.2f) * 0.006f) }
         when (act) { Act.PETTED -> r.turnZ(sin(t * 5f) * 5f); Act.DIZZY -> r.turnZ(sin(t * 7f) * 9f); Act.HELD -> r.turnZ(sin(t * 5f) * 6f); else -> if (moving) r.turnZ(sin(p) * 3f) }
@@ -429,18 +454,17 @@ object Models {
             if (k < 0) group { move(0f, 0.128f, -0.02f); turnZ(8f); scale(0.70f); Scenery.hat(this, hat, t) }
         }
         // Hai càng.
-        val wave = if (act == Act.TAP) sin(min(sim.actTime / 0.8f, 1f) * PI.toFloat()) else 0f
         for (k in intArrayOf(-1, 1)) {
             val raise = when (act) {
                 Act.PRESS -> sin(min(sim.actTime / 0.7f, 1f) * PI.toFloat())
-                Act.TAP -> if (k > 0) wave else 0.1f
+                Act.TAP, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> max(0.1f, raise(sim, k))
                 Act.HELD -> 0.55f + sin(t * 12f + k) * 0.15f
                 Act.EAT -> 0.25f + 0.25f * sin(t * 9f + k * 1.6f)
                 Act.PETTED -> 0.35f
                 Act.WALK, Act.POUNCE -> 0.42f + 0.1f * sin(p + k)
                 else -> 0.03f * sin(t * 2f + k)
             }
-            val snap = when (act) { Act.TAP, Act.PRESS, Act.EAT -> 14f + 14f * sin(t * 22f); Act.SLEEP -> 4f; else -> 17f + 5f * sin(t * 2.4f + k) }
+            val snap = when (act) { Act.TAP, Act.PRESS, Act.EAT, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> 14f + 14f * sin(t * 22f); Act.SLEEP -> 4f; else -> 17f + 5f * sin(t * 2.4f + k) }
             val cx = k * (0.36f + raise * 0.10f); val cy = (if (asleep) 0.19f else 0.21f) + raise * 0.52f; val cz = 0.31f - raise * 0.08f
             r.string(9, { 0.056f }, { c.base }) { u ->
                 Triple(k * 0.29f + (cx - k * 0.29f) * u + k * 0.07f * sin(u * 3.1f), y - 0.02f + (cy - y + 0.02f) * u, 0.13f + (cz - 0.13f) * u)
@@ -471,14 +495,14 @@ object Models {
         val flying = !duck && !hen && fast > 0.28f || act == Act.PRESS
         val eyes = when (act) {
             Act.SLEEP -> Eyes.CLOSED; Act.DIZZY -> Eyes.DIZZY; Act.HELD -> Eyes.WIDE
-            Act.TAP, Act.PETTED, Act.EAT -> Eyes.HAPPY; else -> blink(t)
+            Act.TAP, Act.PETTED, Act.EAT, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> Eyes.HAPPY; else -> blink(t)
         }
         val asleep = act == Act.SLEEP
         val hop = if (moving && !duck && !hen && !flying) abs(sin(p)) * 0.10f else 0f
         val flap = when {
             flying -> 70f + 55f * sin(t * 30f)
             act == Act.HELD -> 62f + 34f * sin(t * 22f)
-            act == Act.TAP -> 48f + 40f * sin(sim.actTime * 20f)
+            act == Act.TAP || sim.showing -> 48f + 40f * sin(sim.actTime * 20f)
             act == Act.DIZZY || act == Act.PETTED -> 30f
             (duck || hen) && fast > 0.35f -> 42f + 30f * sin(t * 24f)
             else -> 6f + 3f * sin(t * 2f)
@@ -535,11 +559,11 @@ object Models {
             // Chỏm lông trên đầu.
             else for (q in -1..1) group { move(q * 0.018f, 0.235f, -0.01f); turnZ(q * -26f); turnX(-22f + sin(t * 3f) * 5f); part(Shape.BALL, 0f, 0.055f, 0f, 0.022f, if (duck) 0.062f else 0.085f, 0.022f, face) }
             if (duck) {
-                val open = when (act) { Act.TAP, Act.HELD -> 9f + 9f * sin(t * 20f); Act.EAT -> 8f * dip; else -> 1.5f }
+                val open = when (act) { Act.TAP, Act.WAVE, Act.DANCE, Act.HELD -> 9f + 9f * sin(t * 20f); Act.EAT -> 8f * dip; else -> 1.5f }
                 group { move(0f, -0.045f, 0.215f); turnX(open); part(Shape.BALL, 0f, -0.018f, 0.070f, 0.085f, 0.022f, 0.105f, shade(c.accent, 0.85f)) }
                 group { move(0f, -0.030f, 0.215f); turnX(-open * 0.5f); part(Shape.BALL, 0f, 0f, 0.075f, 0.105f, 0.032f, 0.125f, c.accent, gloss = 0.14f); part(Shape.BALL, 0f, 0.022f, 0.035f, 0.055f, 0.034f, 0.07f, c.accent, gloss = 0.14f) }
             } else {
-                val open = when (act) { Act.TAP, Act.HELD -> 12f + 12f * sin(t * 24f); Act.EAT -> 12f * dip; else -> 0f }
+                val open = when (act) { Act.TAP, Act.WAVE, Act.DANCE, Act.HELD -> 12f + 12f * sin(t * 24f); Act.EAT -> 12f * dip; else -> 0f }
                 group { move(0f, -0.045f, 0.215f); turnX(96f + open); part(Shape.CONE, 0f, 0.045f, 0f, 0.042f, 0.06f, 0.026f, shade(c.accent, 0.82f)) }
                 group { move(0f, -0.025f, 0.225f); turnX(88f - open * 0.4f); part(Shape.CONE, 0f, 0.05f, 0f, 0.052f, 0.08f, 0.036f, c.accent, gloss = 0.14f) }
             }
@@ -623,6 +647,16 @@ object Models {
     }
 
     /** Thời tiết bao quanh một con vật; [k] từ 0 đến 1 là độ rõ. */
+    /** Thỏi vàng và đồng tiền quanh chân, vài đồng bay vòng quanh. */
+    private fun fortune(r: Rig, t: Float) {
+        for (k in intArrayOf(-1, 1)) r.group { move(k * 0.50f, 0.02f, 0.20f); turnY(k * -20f); Scenery.ingot(this, 0.13f) }
+        for (i in 0..5) r.group {
+            val a = t * 0.9f + i * PI.toFloat() / 3f
+            move(cos(a) * 0.62f, 0.45f + 0.28f * sin(t * 1.3f + i * 1.9f), sin(a) * 0.5f); turnY(sin(t * 2.4f + i) * 58f)
+            Scenery.coin(this, 0.062f)
+        }
+    }
+
     fun weather(kind: Weather, k: Float, t: Float): FloatArray {
         val r = Rig()
         if (k > 0f) when (kind) {

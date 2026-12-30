@@ -226,8 +226,9 @@ class PetService : Service() {
     /** Màn nghe mở ra hoặc đóng lại. */
     fun listen(open: Boolean) { talker.listenScreen(open); if (open) overlay?.listen() else overlay?.stopListening() }
     fun answer(topic: Topic) = overlay != null && awake.also { if (it) talker.answer(topic) }
-    fun callHome() { overlay?.callHome() }
-    fun letOut() { overlay?.letOut() }
+    fun perform(who: Species?, c: Command.Do) = overlay != null && awake && overlay?.perform(who, c) == true
+    fun callHome(who: Species? = null) { overlay?.callHome(who) }
+    fun letOut(who: Species? = null) { overlay?.letOut(who) }
 
     companion object {
         /** Dịch vụ đang chạy trong cùng tiến trình, để màn nghe giọng nói sai việc cho đàn. */

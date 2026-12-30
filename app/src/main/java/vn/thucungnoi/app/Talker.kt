@@ -32,6 +32,7 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
     /** Con vừa được gọi tên và đang đợi lệnh. */
     private var waiting = false
     private var waitingFor: Species? = null
+    private var waitingAll = false
     private var misses = 0
 
     private var tts: TextToSpeech? = null
@@ -89,8 +90,8 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
     private fun heard(said: List<String>) {
         val call = WakeWord.find(said, config.members, config.keyword)
         when {
-            call != null && call.rest.isBlank() -> wait(call.species, "Dạ, mình nghe đây!")
-            call != null -> { overlay()?.listen(call.species); obey(listOf(call.rest), call.species) }
+            call != null && call.rest.isBlank() -> { waitingAll = call.all; wait(call.species, if (call.all) "Dạ, cả đàn nghe đây!" else "Dạ, mình nghe đây!") }
+            call != null -> { waitingAll = call.all; overlay()?.listen(call.species); obey(listOf(call.rest), call.species) }
             waiting -> obey(said, waitingFor)
         }
     }
@@ -118,8 +119,12 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
             null -> retry("Mình chưa rõ, bạn đọc lại nhé")
             is Command.Unsure -> retry("${c.apps.take(3).joinToString(" hay ") { it.label }}? Đọc đủ tên nhé")
             is Command.Ask -> { stopWaiting(); overlay()?.stopListening(); answer(c.topic, who) }
-            Command.GoHome -> { stopWaiting(); overlay()?.stopListening(); overlay()?.callHome() }
-            Command.ComeOut -> { stopWaiting(); overlay()?.stopListening(); overlay()?.letOut() }
+            Command.GoHome -> { stopWaiting(); overlay()?.stopListening(); overlay()?.callHome(who) }
+            Command.ComeOut -> { stopWaiting(); overlay()?.stopListening(); overlay()?.letOut(who) }
+            is Command.Do -> {
+                overlay()?.perform(who, if (waitingAll) Command.Do(c.trick, c.times, all = true) else c)
+                stopWaiting()
+            }
             is Command.Open -> {
                 speak(who, "Để mình mở ${c.app.label}!", aloud = false)
                 val sent = overlay()?.fetch(Apps.icon(context, c.app)) { open(c.app, who) } == true

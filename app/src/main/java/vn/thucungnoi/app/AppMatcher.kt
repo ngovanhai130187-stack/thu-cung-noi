@@ -15,6 +15,8 @@ sealed interface Command {
     data object ComeOut : Command
     /** Hỏi pin, ngày giờ hay thời tiết. */
     class Ask(val topic: Topic) : Command
+    /** Diễn [trick] trên màn hình; [all] là cả đàn cùng làm. */
+    class Do(val trick: Trick, val times: Int = 1, val all: Boolean = false) : Command
 }
 
 /** Đổi câu nói thành việc cần làm. Bỏ dấu và chấp nhận sai vài âm, vì máy hay nghe tên tiếng Anh thành tiếng Việt. */
@@ -38,6 +40,8 @@ object AppMatcher {
             in HOME -> return Command.GoHome
             in OUT -> return Command.ComeOut
         }
+        // Trò diễn đi trước ứng dụng, trừ khi nói đúng nguyên tên một ứng dụng.
+        if (spoken.none { raw -> apps.any { plain(it.label) == plain(raw) } }) spoken.firstNotNullOfOrNull { Trick.find(it) }?.let { return it }
         spoken.firstNotNullOfOrNull { question(plain(it)) }?.let { return Command.Ask(it) }
         // "Cài đặt wifi" là trang Wi-Fi chứ không phải màn Cài đặt chung.
         for (raw in spoken) {
@@ -60,6 +64,8 @@ object AppMatcher {
      */
     fun pause(said: String, apps: List<AppEntry>): Long {
         val c = understand(listOf(said), apps) ?: return PAUSE_MS
+        if (c is Command.Do) return if (Trick.mayGoOn(said)) 800L else 0L
+        if (Trick.begins(said)) return PAUSE_MS
         if (c !is Command.Open) return if (c is Command.Unsure) PAUSE_MS else 600L
         val name = strip(plain(said)).replace(" ", "")
         val label = plain(c.app.label).replace(" ", "")
@@ -132,8 +138,8 @@ object AppMatcher {
 
     private val LEADING = setOf("mo", "vao", "bat", "chay", "hay", "giup", "toi", "minh", "cho", "app", "ung", "dung", "open", "trang")
     private val TRAILING = setOf("len", "di", "nhe", "nao", "giup", "toi", "minh", "cho", "a", "voi")
-    private val HOME = setOf("ve chuong", "ve nha", "di ngu", "vao chuong", "vao nha", "ve chuong di", "ve nha di", "di ngu di")
-    private val OUT = setOf("ra day", "ra choi", "lai day", "day di", "ra ngoai", "ra day choi", "ra choi di")
+    private val HOME = setOf("ve chuong", "ve nha", "di ngu", "vao chuong", "vao nha", "ve chuong di", "ve nha di", "di ngu di", "ngu di")
+    private val OUT = setOf("ra day", "ra choi", "day di", "thuc day", "day thoi", "ra ngoai", "ra day choi", "ra choi di")
     private val ALIASES: Map<String, List<String>> = buildMap {
         fun say(vararg spoken: String, hints: List<String>) = spoken.forEach { put(it, hints) }
         say("du tup", "diu tup", "iu tup", "u tup", "you tube", hints = listOf("youtube"))

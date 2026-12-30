@@ -31,9 +31,12 @@ class StageView(context: Context) : FrameLayout(context) {
     var holiday: Holiday? = null
     var night = false
 
+    /** Diễn thử trong khung. */
+    fun perform(who: Species, c: Command.Do) = world.perform(world.cast(world.pets.firstOrNull { it.species == who }, c.all), c.trick, c.times)
+
     private val top = object : View(context) {
         override fun onDraw(canvas: Canvas) = world.pets.forEach { p ->
-            effects.around(canvas, p, p.x * dp, p.y * dp, world.size * dp)
+            effects.around(canvas, p, p.x * dp, (p.y - p.hop) * dp, world.size * p.scale * dp)
             val name = config.member(p.species).name
             if (config.showName && name.isNotBlank() && p.act == Act.SIT) {
                 effects.name(canvas, name, p.x * dp, (p.y - world.size * 0.5f - 18f) * dp, 160 * dp, 11f * dp)
@@ -49,7 +52,7 @@ class StageView(context: Context) : FrameLayout(context) {
             last = now
             val items = ArrayList<Placed>()
             if (config.house != House.NONE) items += placedHouse(config.house, 0, world.clock, width - 78 * dp, height * 0.5f, 72 * dp)
-            world.pets.sortedBy { it.y }.forEach { items += placedPet(it, config.member(it.species), 1f, it.x * dp, it.y * dp, world.size * dp, holiday?.hat ?: Hat.NONE) }
+            world.pets.sortedBy { it.y }.forEach { items += placedPet(it, config.member(it.species), 1f, it.x * dp, (it.y - it.hop) * dp, world.size * it.scale * dp, holiday?.hat ?: Hat.NONE) }
             model.show(items)
             top.invalidate()
         }

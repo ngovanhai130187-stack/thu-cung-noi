@@ -175,8 +175,9 @@ object Scenery {
     /**
      * Màn hình rộng 1 đơn vị, cao [tall], gốc ở giữa mép dưới. [k] từ 0 đến 1 là độ rõ;
      * [fire] thêm pháo hoa, dùng đúng dịp giao thừa.
+     * [from] là chỗ các con vật đang đứng: pháo bay lên từ tay chúng, kể từ [t] = 0.
      */
-    fun festival(show: Show, k: Float, t: Float, tall: Float, fire: Boolean): FloatArray {
+    fun festival(show: Show, k: Float, t: Float, tall: Float, fire: Boolean, from: List<Pair<Float, Float>> = emptyList()): FloatArray {
         val r = Rig()
         if (k <= 0f) return r.scene()
         when (show) {
@@ -189,7 +190,7 @@ object Scenery {
                 for (q in intArrayOf(-1, 1)) r.group { move(q * 0.40f, 0.02f, 0f); scale(0.30f * k); tree(this, 0f, 0f, 1f, look(false, Show.SNOW), 1, t, Show.SNOW); group { move(0f, 0.98f, 0f); star(this, 0.085f, GOLD) } }
                 for (i in 0..2) gift(r, -0.24f + i * 0.09f, 0.045f * k, BRIGHT[i * 2 % 6], BRIGHT[(i * 2 + 1) % 6])
             }
-            Show.FIREWORKS -> { fireworks(r, tall, k, t); confetti(r, tall, k, t, 22) }
+            Show.FIREWORKS -> { fireworks(r, tall, k, t, from = from); confetti(r, tall, k, t, 22) }
             Show.BLOSSOM -> {
                 branch(r, -0.52f, tall * 0.965f, 1f, 0xFFFF9DBB.toInt(), k, t); branch(r, 0.52f, tall * 0.90f, -1f, PETALS[1], k, t)
                 for (i in 0..1) lantern(r, if (i == 0) -0.12f else 0.13f, tall - 0.13f - i * 0.05f, 0.052f * k, t + i)
@@ -230,6 +231,15 @@ object Scenery {
                 }
                 drift(r, 12, tall, k, t, 0.07f) { i -> star(this, 0.011f, if (i % 2 == 0) GOLD else 0xFFFFE9A8.toInt()) }
             }
+            Show.LUCK -> {
+                for (i in 0..1) lantern(r, if (i == 0) -0.36f else 0.36f, tall - 0.17f, 0.062f * k, t + i)
+                drift(r, 34, tall, k, t, 0.11f) { i ->
+                    if (i % 4 == 0) { turnZ(sin(t * 1.6f + i) * 24f); turnY(sin(t * 1.2f + i) * 40f); envelope(this, 0.030f) }
+                    else if (i % 7 == 1) { turnZ(sin(t + i) * 20f); ingot(this, 0.030f) }
+                    else { turnZ(i * 40f); turnY(sin(t * 2.6f + i) * 58f); coin(this, 0.019f) }
+                }
+                for (q in intArrayOf(-1, 1)) for (j in 0..2) r.group { move(q * (0.44f - j * 0.075f), 0.012f + 0.03f * (j % 2), 0.02f * j); scale(k); ingot(this, 0.05f) }
+            }
             Show.HALLOWEEN -> {
                 for (i in 0..5) r.group {
                     val f = (t * (0.07f + 0.012f * i) + i * 0.29f) % 1f; val s = k * min(1f, min(f, 1f - f) * 8f)
@@ -258,18 +268,43 @@ object Scenery {
         turnX(t * 150f + i * 60f); turnY(t * 110f + i * 30f); part(Shape.BOX, 0f, 0f, 0f, 0.009f, 0.005f, 0.0012f, BRIGHT[i % 6])
     }
 
-    private fun fireworks(r: Rig, tall: Float, k: Float, t: Float, n: Int = 4) {
+    private fun fireworks(r: Rig, tall: Float, k: Float, t: Float, n: Int = 4, from: List<Pair<Float, Float>> = emptyList()) {
         for (i in 0 until n) {
             val at = t / 2.8f + i * 0.27f; val round = kotlin.math.floor(at).toInt(); val f = at - round
+            // Quả này được châm từ trước khi con vật ra tay.
+            if (from.isNotEmpty() && round < i * 0.27f) continue
+            val (sx, sy) = if (from.isEmpty()) 0f to 0f else from[(round + i) % from.size]
             val seed = ((round * 0.754f + i * 0.569f) % 1f + 1f) % 1f
             val x = -0.34f + 0.68f * seed; val y = tall * (0.60f + 0.28f * ((seed * 7.3f) % 1f)); val c = BRIGHT[Math.floorMod(round + i * 2, 6)]
-            if (f < 0.28f) { val u = f / 0.28f; for (q in 0..4) r.part(Shape.BALL, x, y * (u - q * 0.03f).coerceAtLeast(0.01f), 0f, 0.005f * k * (1f - q * 0.17f), 0.009f * k, 0.005f * k, 0xFFFFE9A8.toInt(), Skin.GLOW); continue }
+            if (f < 0.28f) { val u = f / 0.28f; for (q in 0..4) r.part(Shape.BALL, if (from.isEmpty()) x else sx + (x - sx) * (u - q * 0.03f), max(0.01f, sy + (y - sy) * (u - q * 0.03f)), 0f, 0.005f * k * (1f - q * 0.17f), 0.009f * k, 0.005f * k, 0xFFFFE9A8.toInt(), Skin.GLOW); continue }
             val u = (f - 0.28f) / 0.72f; val out = 1f - (1f - u) * (1f - u) * (1f - u)
             for (ring in 0..1) { val m = if (ring == 0) 18 else 10
                 for (j in 0 until m) { val a = j * TAU / m + ring * 0.3f; val big = if (ring == 0) 0.19f else 0.105f
                     for (q in 0..2) { val d = big * (out - q * 0.055f).coerceAtLeast(0f); val s = 0.0125f * k * (1f - u * u) * (1f - q * 0.27f)
                         if (s > 0.0005f) r.part(Shape.BALL, x + cos(a) * d, max(0.01f, y + sin(a) * d - 0.07f * u * u), 0f, s, s, s, if (ring == 0) c else mix(c, WHITE, 0.55f), Skin.GLOW) } } }
         }
+    }
+
+    /** Đồng tiền vàng có lỗ vuông, mặt hướng ra ngoài. */
+    internal fun coin(r: Rig, s: Float) = r.group {
+        turnX(90f)
+        part(Shape.TUBE, 0f, 0f, 0f, s, s * 0.14f, s, 0xFFF0A81E.toInt(), gloss = 0.25f)
+        part(Shape.TUBE, 0f, 0f, 0f, s * 0.80f, s * 0.17f, s * 0.80f, 0xFFFFD65A.toInt(), gloss = 0.3f)
+        part(Shape.BOX, 0f, 0f, 0f, s * 0.24f, s * 0.20f, s * 0.24f, 0xFFB8641A.toInt())
+    }
+
+    /** Thỏi vàng cong hai đầu. */
+    internal fun ingot(r: Rig, s: Float) {
+        r.string(13, { s * (0.30f + 0.16f * sin(it * PI.toFloat())) }, { GOLD }) { u -> val a = (u - 0.5f) * 2f; Triple(a * s * 0.95f, s * (0.34f + 0.42f * a * a), 0f) }
+        r.part(Shape.BALL, 0f, s * 0.78f, 0f, s * 0.44f, s * 0.36f, s * 0.38f, 0xFFFFDC6A.toInt(), gloss = 0.3f)
+    }
+
+    /** Phong bao lì xì. */
+    private fun envelope(r: Rig, s: Float) {
+        r.part(Shape.BOX, 0f, 0f, 0f, s * 0.68f, s, s * 0.05f, RED)
+        r.part(Shape.BOX, 0f, s * 0.66f, 0f, s * 0.70f, s * 0.05f, s * 0.07f, GOLD)
+        r.part(Shape.BALL, 0f, -s * 0.05f, s * 0.05f, s * 0.32f, s * 0.32f, s * 0.05f, GOLD, gloss = 0.2f)
+        r.part(Shape.BOX, 0f, -s * 0.05f, s * 0.10f, s * 0.10f, s * 0.10f, s * 0.02f, RED)
     }
 
     private fun garland(r: Rig, tall: Float, k: Float, t: Float) {

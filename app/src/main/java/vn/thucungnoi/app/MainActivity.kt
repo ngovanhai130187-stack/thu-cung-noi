@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -206,23 +209,47 @@ private fun SettingsScreen(
     val season = remember(today, config.festive) { if (config.festive) Holidays.season(today)?.holiday else null }
     /** Ngày lễ người dùng bấm xem thử. */
     var preview by remember { mutableStateOf<Holiday?>(null) }
+    /** Cảnh đi kèm trò đang diễn thử trong khung. */
+    var trial by remember { mutableStateOf<Show?>(null) }
+    val stage = remember { arrayOfNulls<StageView>(1) }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     val saver = LocalContext.current.getSystemService(PowerManager::class.java).isPowerSaveMode
     Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize().background(sky(night))) {
         val show = (preview ?: season)?.show
         AndroidView({ SceneView(it, if (saver) 1000L else 50L) }, Modifier.fillMaxSize(), update = { v ->
             v.scene = { w, h, t -> listOf(Placed(Scenery.sky(1f, tall(w, h), 0.62f, t, night, show), w / 2, h, w), Placed(Scenery.backdrop(tall(w, h), t, night, show), w / 2, h, w)) }
         })
-        Box(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.verticalScroll(scroll).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text("Thú Cưng Nổi", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 UpdateBanner(updater)
-                Stage(config, preview ?: season, night)
+                Stage(config, preview ?: season, night) { stage[0] = it }
                 Card {
                     SwitchRow("Cho ra màn hình", "Cả đàn chạy trên mọi ứng dụng", config.enabled && canDraw, onToggle)
                     if (!canDraw) PermissionNote(onAskOverlay, onAppInfo)
+                }
+
+                Section("Bảo con vật diễn") {
+                    var allTricks by remember { mutableStateOf(false) }
+                    val star = config.members.first().species
+                    val name = star.label.lowercase()
+                    Note("Con nào cũng nghe được: nói “${star.label} ơi, bắn pháo hoa” khi đã bật nghe từ khóa, hoặc bấm đúp vào nó rồi nói “bắn pháo hoa”. Nói “cả đàn ơi…” thì tất cả cùng diễn. Thêm số lần cũng được, như “$name ơi chạy hai vòng”.")
+                    Note("Các câu nó hiểu, chạm để xem thử:")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (if (allTricks) Trick.entries else Trick.entries.take(8)).forEach { t ->
+                            AssistChip({
+                                val c = Trick.find(t.sayFor(star)) ?: Command.Do(t)
+                                // Con vật đang ở ngoài thì diễn luôn ngoài màn hình, không thì diễn trong khung ở đầu trang.
+                                if (PetService.running?.perform(star, c) != true) { stage[0]?.perform(star, c); trial = t.show; scope.launch { scroll.animateScrollTo(0) } }
+                            }, { Text(t.sayFor(star).replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    if (!allTricks) TextButton({ allTricks = true }) { Text("Xem đủ ${Trick.entries.size} câu") }
+                    Note("Biến hình và đổi cỡ kéo dài 30 giây, cảnh pháo hoa hay tiền vàng khoảng 11 giây; chạm màn hình là cảnh tan.")
                 }
 
                 Section("Đàn của bạn") {
@@ -334,7 +361,7 @@ private fun SettingsScreen(
 
                 Section("Cách chơi") {
                     Hint("Chạm", "nó giơ chân và kêu một tiếng")
-                    Hint("Bấm đúp", "gọi nó đi mở ứng dụng")
+                    Hint("Bấm đúp", "gọi nó đi mở ứng dụng hoặc diễn trò")
                     Hint("Xoa qua lại trên người", "nó lim dim mắt, thả tim")
                     Hint("Kéo ra xa", "nhấc nó sang chỗ khác")
                     Hint("Nhấc lên rồi lắc mạnh", "nó chóng mặt")
@@ -367,7 +394,11 @@ private fun SettingsScreen(
         }
         preview?.let { h ->
             LaunchedEffect(h) { delay(9000); preview = null }
-            Festival(h) { preview = null }
+            Festival(h.show, h.label) { preview = null }
+        }
+        trial?.let { s ->
+            LaunchedEffect(s) { delay(9000); trial = null }
+            Festival(s, "con vật diễn") { trial = null }
         }
     }
 }
@@ -379,11 +410,11 @@ private fun sky(night: Boolean) = Brush.verticalGradient(
 /** Xem thử cảnh lễ phủ cả màn hình, chạm để tắt. */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
-private fun Festival(holiday: Holiday, onEnd: () -> Unit) {
+private fun Festival(show: Show, label: String, onEnd: () -> Unit) {
     AndroidView(
         { SceneView(it, 33L).apply { alpha = 0.9f; setOnTouchListener { _, _ -> onEnd(); true } } },
-        Modifier.fillMaxSize().semantics { contentDescription = "Xem thử cảnh ${holiday.label}" },
-        update = { v -> v.scene = { w, h, t -> listOf(Placed(Scenery.festival(holiday.show, (t * 1.3f).coerceAtMost(1f), t + 20f, tall(w, h), true), w / 2, h, w)) } },
+        Modifier.fillMaxSize().semantics { contentDescription = "Xem thử cảnh $label" },
+        update = { v -> v.scene = { w, h, t -> listOf(Placed(Scenery.festival(show, (t * 1.3f).coerceAtMost(1f), t + 20f, tall(w, h), true), w / 2, h, w)) } },
     )
 }
 
@@ -540,9 +571,9 @@ private fun MemberRow(member: Member, onChange: (Member) -> Unit) {
 }
 
 @Composable
-private fun Stage(config: PetConfig, holiday: Holiday?, night: Boolean) {
+private fun Stage(config: PetConfig, holiday: Holiday?, night: Boolean, onReady: (StageView) -> Unit) {
     AndroidView(
-        ::StageView,
+        { StageView(it).also(onReady) },
         Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
             .background(sky(night))
             .semantics { contentDescription = "Khung chơi thử với đàn thú cưng" },

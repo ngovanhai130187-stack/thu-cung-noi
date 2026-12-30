@@ -5,8 +5,9 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 
-enum class Act { SIT, WALK, SLEEP, TAP, HELD, PETTED, DIZZY, POUNCE, EAT, PRESS, INSIDE }
+enum class Act { SIT, WALK, SLEEP, TAP, HELD, PETTED, DIZZY, POUNCE, EAT, PRESS, INSIDE, SPIN, JUMP, FLIP, DANCE, WAVE }
 
 /** Hành vi của một con vật trong [world]; (x, y) là tâm của nó, đơn vị dp và giây. */
 class PetSim(private val world: World, val species: Species) {
@@ -28,6 +29,30 @@ class PetSim(private val world: World, val species: Species) {
     private var playsLeft = 0
     private var route: List<Pair<Float, Float>> = emptyList()
     private var routeWait = 0f
+    /** Đang làm theo lời người dùng nên không bị đồ chơi hay đồ dụ kéo đi. */
+    var ordered = false; private set
+    /** Diễn tiếp sau khi xong việc đang làm. */
+    private var encore: Act? = null
+    private var times = 1
+    private var stay = 0f
+    private var fromYaw = 0f
+
+    /** Độ cao đang nhảy lên (dp) và góc lộn (độ). */
+    var hop = 0f; private set
+    var roll = 0f; private set
+    /** Phóng to hay thu nhỏ tạm thời. */
+    var scale = 1f; private set
+    private var wantScale = 1f
+    private var scaleFor = 0f
+    var guise = Guise.NONE; private set
+    private var guiseFor = 0f
+    /** Mưa, gió hay lá do người dùng gọi, và độ rõ của nó. */
+    var sky = Weather.NONE; private set
+    private var skyFor = 0f
+    val skyK get() = minOf(skyFor, SKY_S - skyFor, 1f).coerceAtLeast(0f)
+    /** Còn thứ chuyển động quanh mình dù đang ngồi yên. */
+    val lively get() = skyFor > 0f || guise == Guise.LUCKY
+
     private var strolling = false
     private val flier get() = species == Species.BIRD
     /** Số điểm chim còn lượn qua trước khi đậu. */
@@ -41,7 +66,7 @@ class PetSim(private val world: World, val species: Species) {
 
     private val size get() = world.size
     private val index get() = world.pets.indexOf(this).coerceAtLeast(0)
-    val busy get() = act != Act.SIT && act != Act.SLEEP && act != Act.INSIDE || routeWait > 0f
+    val busy get() = act != Act.SIT && act != Act.SLEEP && act != Act.INSIDE || routeWait > 0f || scale != wantScale
     internal val canJoin get() = act == Act.SIT && !homeBound && route.isEmpty()
 
     fun placeAt(px: Float, py: Float) { x = cx(px); y = cy(py) }
@@ -92,11 +117,41 @@ class PetSim(private val world: World, val species: Species) {
     internal fun perkUp() { if (act == Act.SIT || act == Act.SLEEP) { care(); enter(Act.TAP) }; world.onEvent(this, PetEvent.CALL) }
     internal fun runLap(points: List<Pair<Float, Float>>, wait: Float) { route = points; routeWait = wait }
 
+    /** Diễn [trick], [n] lần; [place] là thứ tự trong nhóm [of] con cùng diễn. */
+    internal fun perform(trick: Trick, n: Int, place: Int, of: Int) {
+        if (act == Act.HELD) return
+        if (act == Act.INSIDE) comeOut()
+        if (world.carrier === this) world.carrier = null
+        calm(); care(); times = n
+        trick.guise?.let { guise = it; guiseFor = GUISE_S }
+        trick.sky?.let { sky = it; skyFor = SKY_S }
+        fun act(first: Act, then: Act? = null) { enter(first); encore = then }
+        when (trick) {
+            Trick.LAP -> { enter(Act.SIT); ordered = true; encore = Act.WAVE; runLap(world.lap(this, n), 0.45f * place) }
+            Trick.COME -> { enter(Act.SIT); ordered = true; encore = Act.WAVE; route = listOf(world.meet(place, of)) }
+            Trick.JUMP -> act(Act.JUMP)
+            Trick.SPIN -> act(Act.SPIN)
+            Trick.FLIP -> act(Act.FLIP)
+            Trick.DANCE -> act(Act.DANCE)
+            Trick.CRY, Trick.WAVE -> { act(Act.WAVE); if (trick == Trick.CRY && place < 3) world.onEvent(this, PetEvent.CALL) }
+            Trick.FIREWORKS -> act(Act.WAVE, Act.DANCE)
+            Trick.LUCKY, Trick.SANTA, Trick.WITCH, Trick.PARTY -> act(Act.SPIN, Act.DANCE)
+            Trick.COLOR -> act(Act.SPIN)
+            Trick.BIG, Trick.SMALL -> { wantScale = if (trick == Trick.BIG) 1.7f else 0.55f; scaleFor = GUISE_S; act(Act.JUMP) }
+            Trick.STILL -> { enter(Act.SIT); stay = STAY_S }
+            Trick.RESET -> { guiseFor = 0f; scaleFor = 0f; skyFor = 0f; act(Act.SPIN) }
+            Trick.HEARTS, Trick.BALLOONS, Trick.SNOW, Trick.BLOSSOM, Trick.LANTERNS, Trick.RAIN, Trick.WIND, Trick.LEAVES -> act(Act.WAVE, Act.JUMP)
+        }
+    }
+
     // ---- Theo thời gian ----
 
     internal fun step(dt: Float) {
         clock += dt; actTime += dt; sinceCare += dt
+        wearOff(dt)
+        hop = 0f; roll = 0f
         when (act) {
+            Act.SPIN, Act.JUMP, Act.FLIP, Act.DANCE, Act.WAVE -> { play(); if (act == Act.SPIN) return }
             Act.HELD -> { speed = 0f; wantYaw = 0f }
             Act.TAP -> { wantYaw = 0.15f * facing; if (actTime > 0.8f) enter(Act.SIT) }
             Act.PETTED -> {
@@ -123,6 +178,41 @@ class PetSim(private val world: World, val species: Species) {
         yaw += turn * min(1f, dt * 9f)
     }
 
+    /** Hết giờ thì bỏ lốt, cỡ và thời tiết được gọi ra. */
+    private fun wearOff(dt: Float) {
+        if (guise != Guise.NONE) { guiseFor -= dt; if (guiseFor <= 0f) guise = Guise.NONE }
+        if (skyFor > 0f) skyFor = maxOf(0f, skyFor - dt)
+        if (wantScale != 1f) { scaleFor -= dt; if (scaleFor <= 0f) wantScale = 1f }
+        if (scale != wantScale) {
+            scale += (wantScale - scale) * min(1f, dt * 6f)
+            if (abs(scale - wantScale) < 0.01f) scale = wantScale
+            if (act != Act.HELD) placeAt(x, y)
+        }
+    }
+
+    private fun play() {
+        val each = when (act) { Act.SPIN -> 0.8f; Act.JUMP -> 0.55f; Act.FLIP -> 0.85f; Act.DANCE -> 5f; else -> 2.4f }
+        val n = if (act == Act.DANCE || act == Act.WAVE) 1 else times
+        val done = min(actTime / (each * n), 1f)
+        val beat = if (done >= 1f) 0f else actTime % each / each
+        val arc = sin(beat * PI.toFloat())
+        // Đang sát mép trên thì nhảy thấp thôi.
+        val room = (y - world.top - half).coerceIn(size * 0.2f, size)
+        wantYaw = 0.12f * facing
+        when (act) {
+            Act.SPIN -> { val e = done * done * (3f - 2f * done); yaw = fromYaw * (1f - e) + e * n * TAU; wantYaw = 0f }
+            Act.JUMP -> hop = arc * min(room, size * 0.85f)
+            Act.FLIP -> { hop = arc * min(room, size * 0.7f); roll = beat * beat * (3f - 2f * beat) * 360f }
+            Act.DANCE -> { wantYaw = 0.75f * sin(actTime * 4.2f); hop = abs(sin(actTime * 8.4f)) * size * 0.12f }
+            else -> Unit
+        }
+        care()
+        if (done < 1f) return
+        if (act == Act.SPIN) yaw = 0f
+        val next = encore; encore = null; times = 1
+        enter(next ?: Act.SIT)
+    }
+
     private fun onErrand() = world.errand?.runner === this
 
     private fun think(dt: Float) {
@@ -134,6 +224,8 @@ class PetSim(private val world: World, val species: Species) {
             }
         }
         if (w.listener === this) { if (act == Act.WALK) enter(Act.SIT); speed = 0f; wantYaw = 0f; care(); return }
+        if (stay > 0f) { stay -= dt; if (act == Act.WALK) enter(Act.SIT); speed = 0f; wantYaw = 0f; care(); return }
+        if (ordered) { followRoute(dt, maxOf(species.walk * 4f, 210f)); return }
         if (homeBound) {
             if (go(w.houseX, w.houseY + size * 0.2f, dt, size * 0.2f)) { homeBound = false; enter(Act.INSIDE) }
             return
@@ -149,16 +241,7 @@ class PetSim(private val world: World, val species: Species) {
         if (w.toy == Toy.LASER) { followLaser(dt); return }
         if (w.toy.rolls && (w.toyHeld || playsLeft > 0)) { chaseToy(dt); return }
         w.lure?.let { chaseLure(it, dt); return }
-        if (route.isNotEmpty()) {
-            if (routeWait > 0f) { routeWait -= dt; return }
-            val (px, py) = route.first()
-            // Cua góc sớm một chút cho đường chạy mềm.
-            if (go(px, py, dt, size * 0.3f, pace = species.walk * 2.6f)) {
-                route = route.drop(1)
-                if (route.isEmpty()) stroll()
-            }
-            return
-        }
+        if (route.isNotEmpty()) { followRoute(dt, species.walk * 2.6f); return }
         if (strolling) {
             if (go(targetX, targetY, dt, if (flier) size * 0.4f else 3f, pace = if (flier) species.run * 0.45f else species.walk)) {
                 // Chim lượn qua vài điểm khắp màn hình rồi mới đậu xuống mép dưới.
@@ -169,6 +252,19 @@ class PetSim(private val world: World, val species: Species) {
         }
         if (act == Act.WALK) enter(Act.SIT)
         idle()
+    }
+
+    private fun followRoute(dt: Float, pace: Float) {
+        if (routeWait > 0f) { routeWait -= dt; return }
+        val (px, py) = route.first()
+        // Cua góc sớm một chút cho đường chạy mềm.
+        if (!go(px, py, dt, size * 0.3f, pace)) return
+        route = route.drop(1)
+        if (route.isNotEmpty()) return
+        if (!ordered) { stroll(); return }
+        ordered = false
+        val next = encore; encore = null
+        enter(next ?: Act.SIT)
     }
 
     private fun followLaser(dt: Float) {
@@ -283,10 +379,11 @@ class PetSim(private val world: World, val species: Species) {
 
     private fun look(tx: Float) { facing = if (tx >= x) 1f else -1f; wantYaw = 0.9f * facing }
     private fun care() { sinceCare = 0f }
-    private fun calm() { route = emptyList(); routeWait = 0f; strolling = false; homeBound = false }
+    private fun calm() { route = emptyList(); routeWait = 0f; strolling = false; homeBound = false; ordered = false; encore = null; stay = 0f }
 
     private fun enter(next: Act) {
         act = next; actTime = 0f
+        fromYaw = yaw
         if (next != Act.WALK) speed = 0f
         rest = when (next) {
             Act.SLEEP, Act.INSIDE -> 60f + world.random.nextFloat() * 120f
@@ -295,12 +392,17 @@ class PetSim(private val world: World, val species: Species) {
         if (next == Act.INSIDE) calm()
     }
 
-    private fun cx(v: Float) = world.clampX(v, size / 2)
-    private fun cy(v: Float) = world.clampY(v, size / 2)
+    private val half get() = size / 2 * maxOf(1f, scale)
+    private fun cx(v: Float) = world.clampX(v, half)
+    private fun cy(v: Float) = world.clampY(v, half)
 
     companion object {
         const val SLEEPY_AFTER = 60f
         const val QUIET_AFTER_TOUCH = 2.5f
+        /** Biến hình, đổi cỡ và thời tiết được gọi ra kéo dài bao lâu. */
+        const val GUISE_S = 30f
+        const val SKY_S = 14f
+        private const val STAY_S = 30f
         private const val PLAYS = 4
         private const val LAP_CHANCE = 0.6f
         private const val TAU = (2 * PI).toFloat()

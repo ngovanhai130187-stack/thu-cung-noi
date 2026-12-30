@@ -7,7 +7,7 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /** Cảnh hiện trên màn hình trong mùa lễ. */
-enum class Show { SNOW, FIREWORKS, BLOSSOM, HEARTS, FLOWERS, LOTUS, STARS, BALLOONS, LANTERNS, HALLOWEEN }
+enum class Show { SNOW, FIREWORKS, BLOSSOM, HEARTS, FLOWERS, LOTUS, STARS, BALLOONS, LANTERNS, HALLOWEEN, LUCK }
 
 /** Đồ đội đầu của cả đàn trong mùa lễ. */
 enum class Hat { NONE, SANTA, PARTY, TURBAN, WITCH, LEAF, FLOWER }

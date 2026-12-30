@@ -3,6 +3,7 @@
 Đàn thú cưng 3D sống trên màn hình điện thoại Android, chạy vòng quanh phía trên mọi ứng dụng. Có mèo, chó, capybara, lợn, cánh cụt, gấu mèo, cua, vịt, chim, gà và thỏ, chọn hiển thị từ 1 đến 11 con cùng lúc trong Cài đặt.
 
 - **Gọi mở ứng dụng:** bấm đúp vào con vật, đọc tên ứng dụng. Nghe ra tên là nó chạy tới bấm mở liền; bạn ngừng nói khoảng 2 giây thì nó cũng thôi nghe. Mở được cả trang cài đặt của máy: Wi-Fi, Bluetooth, âm thanh, màn hình, pin…
+- **Bảo con vật diễn:** nói “cua ơi chạy một vòng”, “mèo ơi bắn pháo hoa”, “thỏ ơi thành thỏ lộc”. Cả 11 loài đều hiểu mọi câu bên dưới; “cả đàn ơi…” thì tất cả cùng diễn.
 - **Gọi bằng từ khóa:** bật **Nghe từ khóa** rồi nói “Mướp ơi mở Zalo” hoặc “gà ơi, mấy giờ rồi”. Chỉ con đang hiển thị mới trả lời.
 - **Trò chuyện:** thỉnh thoảng một con nói phần trăm pin, ngày giờ hoặc thời tiết.
 - **Chuồng:** chuồng gỗ, nhà nấm hoặc lều tuyết. Chạm để gọi cả đàn về ngủ hay thả ra.
@@ -10,6 +11,14 @@
 - **Thời tiết:** cũng lúc máy yên, mỗi con có lá rơi, gió hoặc mưa riêng quanh mình; đổi được cho từng con.
 - **Ngày lễ:** tới gần Giáng sinh, Tết Dương lịch, Tết Nguyên Đán, Giỗ Tổ, 30/4, Quốc khánh, Trung thu… cả đàn đội mũ, màn hình có tuyết, pháo hoa, hoa đào hoa mai, đèn lồng. Hiện vài giây lúc mở khóa và từng đợt lúc máy rảnh, chạm vẫn xuyên qua. Xem thử được trong Cài đặt.
 - **Đồ chơi:** chấm laser, bóng và cuộn len.
+
+| Nhóm | Câu nói mẫu |
+|---|---|
+| Chuyển động | chạy một vòng (hai vòng, ba vòng…), nhảy ba cái, xoay một vòng, lộn nhào, nhảy múa, vẫy tay chào, kêu lên, lại đây, đứng yên, về chuồng, ra chơi |
+| Biến hình, 30 giây | thành cua lộc, thành cua Noel, thành phù thủy, mừng sinh nhật, đổi màu, to lên, nhỏ lại, trở lại bình thường |
+| Cảnh trên màn hình | bắn pháo hoa, thả tim, thả bóng bay, cho tuyết rơi, tung hoa, thả đèn lồng, làm mưa, gọi gió, cho lá rơi |
+
+Bật **Nghe từ khóa** để gọi từ xa, hoặc bấm đúp vào con vật rồi nói. Trong Cài đặt, mục **Bảo con vật diễn** có sẵn từng câu để chạm xem thử.
 
 ### [⬇ Tải bản mới nhất (APK)](https://github.com/ngovanhai130187-stack/thu-cung-noi/releases/latest/download/ThuCungNoi.apk)
 
@@ -68,6 +77,7 @@ APK nằm ở `app/build/outputs/apk/release/app-release.apk`, ký bằng khóa 
 | `Shaders.kt`, `Camera.kt`, `GlStage.kt` | Vẽ bằng OpenGL ES 2.0 |
 | `Effects.kt`, `PetSounds.kt` | Tim, chữ z, thẻ tên, chấm laser; tiếng kêu tổng hợp |
 | `AppMatcher.kt`, `Apps.kt`, `ListenActivity.kt` | Nghe tên, tìm ứng dụng hay trang cài đặt khớp nhất rồi mở |
+| `Tricks.kt` | Các trò diễn theo lời nói và cách hiểu câu nói |
 | `WakeWord.kt`, `WakeEar.kt` | Nghe từ khóa gọi con vật |
 | `Chatter.kt`, `Talker.kt`, `Sky.kt` | Lời con vật nói, giọng đọc, thời tiết |
 | `Holidays.kt`, `Scenery.kt`, `SceneView.kt` | Ngày lễ và âm lịch Việt Nam, phong cảnh nền, cảnh lễ, mũ |

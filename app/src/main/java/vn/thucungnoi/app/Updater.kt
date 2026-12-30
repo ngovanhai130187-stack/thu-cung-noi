@@ -18,7 +18,6 @@ import androidx.core.content.IntentCompat
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 sealed interface UpdateState {
@@ -33,8 +32,8 @@ sealed interface UpdateState {
     data class Failed(val why: String, val version: String? = null) : UpdateState
 }
 
-/** Bản tải được ở [url]; [sha256] có khi lấy từ kho dự phòng. */
-class Release(val version: String, val url: String, val sha256: String?)
+/** Bản tải được ở [url]; Android tự từ chối tệp khác khóa ký. */
+class Release(val version: String, val url: String)
 
 /**
  * Xem có bản mới không, tải ngay trong ứng dụng rồi nhờ hệ thống cài. Xem trang Releases trước,
@@ -85,7 +84,6 @@ class Updater(context: Context) {
             try {
                 val from = newest?.takeIf { it.version == version } ?: latest()
                 if (from.version != version) throw IOException("Bản $version không còn")
-                val hash = MessageDigest.getInstance("SHA-256")
                 val http = open(from.url, follow = true)
                 try {
                     if (http.responseCode != 200) throw IOException("HTTP ${http.responseCode}")
@@ -104,12 +102,11 @@ class Updater(context: Context) {
                                 while (true) {
                                     val n = input.read(buffer)
                                     if (n < 0) break
-                                    out.write(buffer, 0, n); hash.update(buffer, 0, n); got += n
+                                    out.write(buffer, 0, n); got += n
                                     val percent = if (size > 0) (got * 100 / size).toInt() else 0
                                     if (percent != shown) { shown = percent; put(UpdateState.Downloading(version, percent / 100f)) }
                                 }
                                 if (size > 0 && got != size) throw IOException("Tải thiếu: $got/$size")
-                                if (from.sha256 != null && hash.digest().joinToString("") { "%02x".format(it) } != from.sha256) throw IOException("Tệp tải về không đúng mã SHA-256")
                             }
                             session.fsync(out)
                         }
@@ -139,29 +136,13 @@ class Updater(context: Context) {
             val code = http.responseCode
             val to = http.getHeaderField("Location") ?: throw IOException("HTTP $code")
             val v = Versions.fromTag(to) ?: throw IOException("Không có bản nào ở $to")
-            return Release(v, "$SITE/download/v$v/$FILE", null)
+            return Release(v, "$SITE/download/v$v/$FILE")
         } finally {
             http.disconnect()
         }
     }
 
-    /** Kho dự phòng chỉ cho biết số bản và mã kiểm tra; địa chỉ tệp luôn do ứng dụng tự ghép. */
-    private fun fromMirror(): Release {
-        val http = open("$MIRROR/latest.json", follow = false)
-        try {
-            if (http.responseCode != 200) throw IOException("HTTP ${http.responseCode}")
-            val text = http.inputStream.use { it.readNBytes(4096) }.toString(Charsets.UTF_8)
-            val (v, sha) = Versions.fromMirror(text) ?: throw IOException("latest.json không đúng dạng")
-            return Release(v, "$MIRROR/ThuCungNoi-$v.apk", sha)
-        } finally {
-            http.disconnect()
-        }
-    }
-
-    private fun latest(): Release = try { fromReleases() } catch (e: IOException) {
-        Log.i(TAG, "Trang Releases không mở được (${e.message}), xem kho dự phòng")
-        fromMirror()
-    }.also { newest = it }
+    private fun latest(): Release = fromReleases().also { newest = it }
 
     private fun open(url: String, follow: Boolean) = (URL(url).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = follow
@@ -195,7 +176,6 @@ class Updater(context: Context) {
 
     companion object {
         const val SITE = "https://github.com/ngovanhai130187-stack/thu-cung-noi/releases"
-        private const val MIRROR = "https://raw.githubusercontent.com/ngovanhai130187-stack/FlipAFKHub/claude/confident-ramanujan-1z9abo/thu-cung-noi/phat-hanh"
         private const val RECHECK_MS = 30 * 60_000L
         private const val FILE = "ThuCungNoi.apk"
         private const val TAG = "Updater"
@@ -210,14 +190,6 @@ class Updater(context: Context) {
 object Versions {
     private val TAG = Regex("/tag/v(\\d+\\.\\d+\\.\\d+)$")
     fun fromTag(url: String): String? = TAG.find(url)?.groupValues?.get(1)
-
-    private val MIRROR_VERSION = Regex("\"version\"\\s*:\\s*\"(\\d{1,4}\\.\\d{1,2}\\.\\d{1,2})\"")
-    private val MIRROR_SHA = Regex("\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"")
-    /** Số bản và mã SHA-256 trong latest.json; thiếu hay sai dạng một trong hai là bỏ. */
-    fun fromMirror(json: String): Pair<String, String>? {
-        val v = MIRROR_VERSION.find(json)?.groupValues?.get(1) ?: return null
-        return v to (MIRROR_SHA.find(json)?.groupValues?.get(1) ?: return null)
-    }
 
     fun newer(found: String, current: String): Boolean {
         val a = parts(found); val b = parts(current)

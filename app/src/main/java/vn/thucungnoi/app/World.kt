@@ -96,6 +96,8 @@ class World(
     val inside get() = pets.count { it.act == Act.INSIDE }
     /** Đang có thứ chuyển động nên cần vẽ mượt. */
     val busy get() = pets.any { it.busy } || toyMoving || toyHeld || lure?.flies == true || errand != null
+    /** Có con đang mang thời tiết hay lốt biến hình cần vẽ đều. */
+    val lively get() = pets.any { it.lively }
 
     fun setFlock(species: List<Species>) {
         if (species == pets.map { it.species }) return
@@ -164,13 +166,38 @@ class World(
     /** Có con nào ở ngoài thì gọi hết về; tất cả đã ở trong thì thả ra. */
     fun tapHouse() { if (inside < pets.size) callHome() else letOut() }
 
-    fun callHome() {
+    /** Chỉ [pet] về ngủ; không nói con nào thì cả đàn. */
+    fun callHome(pet: PetSim? = null) {
+        if (pet != null) { if (house == House.NONE) pet.nap() else pet.goHome(); return }
         if (house == House.NONE) { pets.forEach { it.nap() }; return }
         lure = null
         pets.forEach { it.goHome() }
     }
 
-    fun letOut() { pets.forEach { it.comeOut() } }
+    fun letOut(pet: PetSim? = null) { if (pet != null) pet.comeOut() else pets.forEach { it.comeOut() } }
+
+    // ---- Diễn theo lời nói ----
+
+    /** Những con sẽ diễn: cả đàn, con được gọi tên, con đang nghe, hoặc con gần giữa màn hình nhất. */
+    fun cast(pet: PetSim?, all: Boolean): List<PetSim> =
+        if (all) pets.toList() else listOfNotNull(pet?.takeIf { it in pets } ?: listener ?: nearest((left + right) / 2, (top + bottom) / 2))
+
+    fun perform(cast: List<PetSim>, trick: Trick, times: Int) {
+        lure = null; listener = null
+        cast.filter { errand?.runner !== it }.forEachIndexed { i, p -> p.perform(trick, times, i, cast.size) }
+    }
+
+    /** Chỗ đứng khi được gọi lại: giữa màn hình, cả đàn thì dàn hàng ngang. */
+    internal fun meet(place: Int, of: Int): Pair<Float, Float> =
+        clampX(left + (right - left) * (place + 0.5f) / of, size / 2) to clampY(top + (bottom - top) * 0.5f + (place % 2) * size * 0.6f, size / 2)
+
+    /** [n] vòng quanh mép màn hình rồi về chỗ nghỉ. */
+    internal fun lap(p: PetSim, n: Int): List<Pair<Float, Float>> {
+        val c = corners()
+        val start = c.indices.minByOrNull { hypot(c[it].first - p.x, c[it].second - p.y) }!!
+        return (0..4 * n).map { c[(start + it) % 4] } + (slotX(pets.indexOf(p)) to bottom - size / 2)
+    }
+
 
     // ---- Chạm và sai việc ----
 
@@ -235,7 +262,7 @@ class World(
         val now = lure
         if (now == null) {
             lureIn -= dt
-            if (lureOn && toy == Toy.NONE && errand == null && listener == null && pets.isNotEmpty() && sinceTouch > IDLE_AFTER && lureIn <= 0f) spawnLure()
+            if (lureOn && toy == Toy.NONE && errand == null && listener == null && pets.isNotEmpty() && pets.none { it.ordered } && sinceTouch > IDLE_AFTER && lureIn <= 0f) spawnLure()
             return
         }
         now.age += dt

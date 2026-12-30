@@ -27,7 +27,7 @@ import kotlin.math.sin
 
 /** Chỗ đặt mô hình con vật trong khung có tâm (cx, cy); mọi số là điểm ảnh. */
 fun placedPet(sim: PetSim, who: Member, weather: Float, cx: Float, cy: Float, size: Float, hat: Hat = Hat.NONE) =
-    Placed(Models.pet(sim, who.style, hat) + Models.weather(who.weather, weather, sim.clock), cx, cy + size * 0.44f, size * 0.88f)
+    Placed(Models.pet(sim, who.style, hat) + if (sim.skyK > 0f) Models.weather(sim.sky, sim.skyK, sim.clock) else Models.weather(who.weather, weather, sim.clock), cx, cy + size * 0.44f, size * 0.88f)
 
 fun placedHouse(kind: House, guests: Int, t: Float, cx: Float, cy: Float, size: Float) =
     Placed(Models.house(kind, guests, t), cx, cy + size * 0.55f, size * 1.12f)
@@ -60,6 +60,11 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     private var festK = 0f
     private var festDrawnAt = 0L
     private var greetFor = 0f
+    /** Cảnh người dùng vừa bảo con vật làm ra, còn [askedFor] giây; [askedBy] là những con đang diễn. */
+    private var asked: Show? = null
+    private var askedFor = 0f
+    private var askedBy = emptyList<PetSim>()
+    private var askedFrom = emptyList<Pair<Float, Float>>()
     /** Máy đang tiết kiệm pin: vẽ thưa hơn, bỏ thời tiết và cảnh lễ. */
     var saver = false
     private var saying: PetSim? = null
@@ -106,14 +111,26 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         if (greetFor > 0f) { greetFor -= dt; if (world.sinceTouch < 0.3f && greetFor < GREET_S - 2.5f) greetFor = 0f }
         val idle = world.sinceTouch - World.IDLE_AFTER
         val on = s != null && (greetFor > 0f || idle > 0f && idle < 3 * FEST_CYCLE && idle % FEST_CYCLE < FEST_SPELL && world.errand == null && world.listener == null)
-        festK = (festK + (if (on) dt else -dt * 1.6f) / 0.8f).coerceIn(0f, 1f)
-        val show = s?.holiday?.show
+        if (asked != null) {
+            askedFor -= dt
+            if (world.sinceTouch < 0.3f && askedFor < ASKED_S - 2.5f) askedFor = 0f
+        }
+        festK = (festK + (if (on || askedFor > 0f) dt else -dt * 1.6f) / 0.8f).coerceIn(0f, 1f)
+        if (festK <= 0f && askedFor <= 0f) asked = null
+        val own = asked
+        val show = own ?: s?.holiday?.show
         festival.sync(festK > 0f && show != null, festival.wide / 2, festival.tall / 2)
         if (festK <= 0f || show == null || now - festDrawnAt < 30_000_000L) return
         festDrawnAt = now
         val w = festival.view.width.toFloat(); val h = festival.view.height.toFloat()
-        // Pháo hoa ngày Tết chỉ bắn quanh giao thừa.
-        if (w > 0f) festival.view.show(listOf(Placed(Scenery.festival(show, festK, world.clock, tall(w, h), s.days in -3..1), w / 2, h, w)))
+        if (w <= 0f) return
+        val scene = if (own != null) {
+            // Pháo bay lên từ đúng chỗ con vật đang đứng lúc bắt đầu.
+            val t = ASKED_S - askedFor
+            if (askedFrom.isEmpty()) askedFrom = askedBy.map { (it.x * dp / w - 0.5f) to ((h - (it.y - config.size * 0.4f) * dp) / w / 0.964f).coerceAtLeast(0f) }
+            Scenery.festival(own, festK, if (own == Show.FIREWORKS) t else t + 20f, tall(w, h), false, askedFrom)
+        } else Scenery.festival(show, festK, world.clock, tall(w, h), s != null && s.days in -3..1) // Pháo hoa ngày Tết chỉ bắn quanh giao thừa.
+        festival.view.show(listOf(Placed(scene, w / 2, h, w)))
     }
 
     fun heardVolume() { world.heardVolume(); kick() }
@@ -135,8 +152,24 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         pet.chirp()
         kick()
     }
-    fun callHome() { world.callHome(); kick() }
-    fun letOut() { world.letOut(); kick() }
+    private fun petOf(who: Species?) = world.pets.firstOrNull { it.species == who }
+    /** Chỉ con [who], hoặc cả đàn khi không nói con nào. */
+    fun callHome(who: Species? = null) { world.callHome(petOf(who)); kick() }
+    fun letOut(who: Species? = null) { world.letOut(petOf(who)); kick() }
+
+    /** Con [who], con đang nghe hoặc cả đàn diễn theo lời người dùng. Trả về false nếu không có con nào. */
+    fun perform(who: Species?, c: Command.Do): Boolean {
+        if (!alive) return false
+        val cast = world.cast(petOf(who), c.all)
+        val lead = cast.firstOrNull() ?: return false
+        val line = c.trick.reply(lead.species)
+        say(lead.species, line, 1800L + line.length * 60L)
+        world.perform(cast, c.trick, c.times)
+        if (c.trick == Trick.RESET) askedFor = 0f
+        c.trick.show?.let { asked = it; askedFor = ASKED_S; askedBy = cast; askedFrom = emptyList(); festK = 0f }
+        kick()
+        return true
+    }
 
     /** Hiện biểu tượng giữa màn hình rồi cho một con chạy tới bấm. */
     fun fetch(icon: Drawable, onPress: () -> Unit): Boolean {
@@ -179,7 +212,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         world.chooseHouse(next.house)
         world.chooseToy(next.toy)
         (pets.keys - world.pets.toSet()).forEach { pets.remove(it)?.drop() }
-        world.pets.forEach { sim -> pets.getOrPut(sim) { Floating(PetView(sim), sim.species.label) }.resize(next.size * PET_BOX, next.size * PET_BOX) }
+        world.pets.forEach { sim -> pets.getOrPut(sim) { Floating(PetView(sim), sim.species.label) }}
         toy.resize(TOY_BOX, TOY_BOX)
         lure.resize(next.size * 0.8f, next.size * 0.8f)
         house.resize(next.size * HOUSE_BOX, next.size * HOUSE_BOX)
@@ -218,7 +251,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         if (world.busy) Choreographer.getInstance().postFrameCallback(frame)
         else {
             val asleep = world.pets.all { it.act == Act.SLEEP || it.act == Act.INSIDE } && world.lure == null
-            val lively = festK > 0f || greetFor > 0f || !saver && world.weather > 0f && config.members.any { it.weather != Weather.NONE }
+            val lively = festK > 0f || greetFor > 0f || world.lively || !saver && world.weather > 0f && config.members.any { it.weather != Weather.NONE }
             handler.postDelayed(slowTick, (if (lively) 28L else if (asleep) 140L else 55L) * if (saver) 2 else 1)
         }
     }
@@ -246,16 +279,19 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
             badge.view.scaleX = k; badge.view.scaleY = k
         }
         pets.forEach { (sim, win) ->
-            win.sync(sim.act != Act.INSIDE, sim.x, sim.y)
+            val box = config.size * PET_BOX * sim.scale
+            win.resize(box, box)
+            win.sync(sim.act != Act.INSIDE, sim.x, sim.y - sim.hop)
             if (sim.act != Act.INSIDE) win.view.draw3d()
         }
         val talker = saying?.takeIf { it in world.pets && it.act != Act.INSIDE && SystemClock.uptimeMillis() < sayingUntil }
         saying = talker
         if (talker != null) {
             val halfW = bubble.wide / 2; val halfH = bubble.tall / 2
-            val above = talker.y - config.size * 0.72f - halfH
+            val r = config.size * 0.72f * talker.scale
+            val above = talker.y - talker.hop - r - halfH
             // Sát mép trên thì bong bóng nằm dưới chân.
-            bubble.sync(true, world.clampX(talker.x, halfW), if (above - halfH < world.top) talker.y + config.size * 0.72f + halfH else above)
+            bubble.sync(true, world.clampX(talker.x, halfW), if (above - halfH < world.top) talker.y + r + halfH else above)
         } else bubble.sync(false, 0f, 0f)
         toy.sync(world.toy != Toy.NONE, world.toyX, world.toyY)
         if (world.toy != Toy.NONE) toy.view.draw3d()
@@ -315,7 +351,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         private var lastTap = 0L
         private val top = object : View(context) {
             override fun onDraw(canvas: Canvas) {
-                effects.around(canvas, sim, width / 2f, height / 2f, config.size * dp)
+                effects.around(canvas, sim, width / 2f, height / 2f, config.size * sim.scale * dp)
                 val name = config.member(sim.species).name
                 val resting = sim.act == Act.SIT && sim.actTime in 1.5f..6f || sim.act == Act.PETTED
                 if (config.showName && name.isNotBlank() && resting) effects.name(canvas, name, width / 2f, 0f, width.toFloat(), 11f * dp)
@@ -328,7 +364,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         }
 
         fun draw3d() {
-            model.show(listOf(placedPet(sim, config.member(sim.species), if (sim.act == Act.HELD || saver) 0f else world.weather, width / 2f, height / 2f, config.size * dp, hat)))
+            model.show(listOf(placedPet(sim, config.member(sim.species), if (sim.act == Act.HELD || saver) 0f else world.weather, width / 2f, height / 2f, config.size * sim.scale * dp, hat)))
             top.invalidate()
         }
 
@@ -441,6 +477,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         var greetedAt = 0L
         const val GREET_EVERY_MS = 30 * 60_000L
         const val GREET_S = 7f
+        const val ASKED_S = 11f
         const val FEST_CYCLE = 120f
         const val FEST_SPELL = 24f
         const val PET_BOX = 1.4f
