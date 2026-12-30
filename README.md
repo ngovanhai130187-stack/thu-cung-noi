@@ -27,7 +27,7 @@ Cần Android 12 trở lên, chạy được trên Android 17. [Xem mọi phiên
 
 Ứng dụng tự xem có bản mới không, lúc bạn mở nó và nhiều nhất nửa ngày một lần lúc mở khóa máy. Có thì nó báo; bấm **Cập nhật ngay** là tải và cài ngay trong ứng dụng, không cần vào GitHub. Android thường không hỏi thêm; nếu hỏi thì bấm **Cập nhật**. Mọi lựa chọn vẫn giữ nguyên.
 
-Nguồn tải là trang Releases của repo này. Khi trang đó không mở được, ví dụ repo đang riêng tư, ứng dụng lấy từ [kho dự phòng](https://github.com/ngovanhai130187-stack/FlipAFKHub/tree/claude/confident-ramanujan-1z9abo/thu-cung-noi/phat-hanh) và so mã SHA-256. Android từ chối tệp khác khóa ký hoặc cũ hơn.
+Nguồn tải là trang Releases của repo này, nên repo cần để công khai. Android từ chối tệp khác khóa ký hoặc cũ hơn.
 
 ## Quyền riêng tư và pin
 
@@ -43,8 +43,6 @@ Nguồn tải là trang Releases của repo này. Khi trang đó không mở đ�
 2. Đẩy lên nhánh `main`. GitHub Actions tự kiểm thử, build, ký và đăng APK lên trang Releases.
 
 Không tăng số thì chỉ kiểm thử và build, không đăng gì.
-
-Khi repo này còn riêng tư, chép thêm APK vào kho dự phòng dưới tên `ThuCungNoi-<số bản>.apk` rồi sửa `latest.json` ở đó: `{"version": "2.2.0", "sha256": "…"}`.
 
 ## Nguồn gốc
 
