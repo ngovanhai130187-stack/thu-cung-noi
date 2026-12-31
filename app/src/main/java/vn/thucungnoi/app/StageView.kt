@@ -46,8 +46,8 @@ class StageView(context: Context) : FrameLayout(context) {
 
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(now: Long) {
-            Choreographer.getInstance().postFrameCallback(this)
-            if (last != 0L && now - last < 10_500_000L || width == 0) return
+            Choreographer.getInstance().postFrameCallbackDelayed(this, 25L)
+            if (last != 0L && now - last < 28_000_000L || width == 0) return
             if (last != 0L) world.step((now - last) / 1e9f)
             last = now
             val items = ArrayList<Placed>()
@@ -59,7 +59,7 @@ class StageView(context: Context) : FrameLayout(context) {
     }
 
     /** Phong cảnh ít động nên vẽ riêng ở lớp dưới, thưa hơn nhiều so với đàn thú. */
-    private val land = SceneView(context, 60L, 0.8f).apply {
+    private val land = SceneView(context, 120L, 0.7f).apply {
         scene = { w, h, t ->
             listOf(
                 Placed(Scenery.sky(w / h, 1 / 0.964f, 1f, t, night, holiday?.show), w / 2, h, h),

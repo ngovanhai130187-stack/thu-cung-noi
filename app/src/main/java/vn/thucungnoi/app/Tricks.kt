@@ -11,13 +11,27 @@ enum class Trick(val say: String, val show: Show? = null, val guise: Guise? = nu
     LAP("chạy một vòng"),
     FIREWORKS("bắn pháo hoa", show = Show.FIREWORKS),
     LUCKY("thành cua lộc", show = Show.LUCK, guise = Guise.LUCKY),
+    CLAP("vỗ tay"),
+    ROLL("lăn tròn"),
+    LAUGH("cười lên"),
+    HIDE("trốn đi"),
+    FLY("bay lên"),
     JUMP("nhảy ba cái"),
     SPIN("xoay một vòng"),
     FLIP("lộn nhào"),
     DANCE("nhảy múa"),
     WAVE("vẫy tay chào"),
+    BOW("cúi chào"),
+    SWAY("lắc lư"),
+    GYM("tập thể dục"),
+    EAT("ăn đi"),
     CRY("kêu lên"),
+    ZIGZAG("chạy zích zắc"),
     COME("lại đây"),
+    UP("lên trên"),
+    DOWN("xuống dưới"),
+    LEFT("sang trái"),
+    RIGHT("sang phải"),
     BIG("to lên"),
     SMALL("nhỏ lại"),
     HEARTS("thả tim", show = Show.HEARTS),
@@ -25,6 +39,8 @@ enum class Trick(val say: String, val show: Show? = null, val guise: Guise? = nu
     SNOW("cho tuyết rơi", show = Show.SNOW),
     BLOSSOM("tung hoa", show = Show.BLOSSOM),
     LANTERNS("thả đèn lồng", show = Show.LANTERNS),
+    STARS("rắc sao", show = Show.STARS),
+    LOTUS("thả hoa sen", show = Show.LOTUS),
     RAIN("làm mưa", sky = Weather.RAIN),
     WIND("gọi gió", sky = Weather.WIND),
     LEAVES("cho lá rơi", sky = Weather.LEAVES),
@@ -49,6 +65,22 @@ enum class Trick(val say: String, val show: Show? = null, val guise: Guise? = nu
         WAVE -> "Xin chào bạn!"
         CRY -> "${Chatter.cry(s)}! ${Chatter.cry(s)}!"
         COME -> "Mình tới đây!"
+        CLAP -> "Hoan hô, hoan hô!"
+        ROLL -> "Lăn lăn lăn!"
+        LAUGH -> "Ha ha ha, vui quá!"
+        HIDE -> "Đố bạn tìm thấy mình!"
+        FLY -> "Mình bay nè!"
+        BOW -> "Kính chào bạn!"
+        SWAY -> "Lắc bên này, lắc bên kia!"
+        GYM -> "Một hai, một hai!"
+        EAT -> "Măm măm, ngon quá!"
+        ZIGZAG -> "Đố ai đuổi kịp mình!"
+        UP -> "Mình leo lên đây!"
+        DOWN -> "Mình xuống đây!"
+        LEFT -> "Rẽ trái nè!"
+        RIGHT -> "Rẽ phải nè!"
+        STARS -> "Lấp lánh ánh sao!"
+        LOTUS -> "Hoa sen thơm ngát!"
         BIG -> "Mình to chưa?"
         SMALL -> "Mình bé xíu nè!"
         HEARTS -> "Yêu bạn nhiều!"
@@ -101,19 +133,35 @@ enum class Trick(val say: String, val show: Show? = null, val guise: Guise? = nu
                 has("bong bay") -> BALLOONS
                 has("(?:tha|ban|tang|gui|bay|roi) tim|tim (?:bay|roi)|trai tim") -> HEARTS
                 has("tuyet") && accent("tuyết") -> SNOW
+                has("(?:rac|roi|rai|tha|bay) sao|sao (?:roi|bay|bang)|ngoi sao") && accent("sao") -> STARS
+                has("hoa sen|sen no") -> LOTUS
                 has("hoa roi|(?:tung|rac|rai|tha) hoa|hoa dao|hoa mai") -> BLOSSOM
                 has("den troi|den long|tha den") -> LANTERNS
                 has("la roi|(?:roi|tha) la") -> LEAVES
                 (has("(?:lam|tao|goi|cho|tha) (?:troi |con )?mua|mua (?:roi|di)") || s == "mua") && accent("mưa") -> RAIN
                 has("(?:lam|tao|goi|thoi|noi|cho) (?:troi |con )?gio|gio (?:thoi|len)") && accent("gió") -> WIND
+                (has("lan (?:tron|lon|qua|\\w+ vong|nao)") || s == "lan" || s == "lan di") && accent("lăn") -> ROLL
+                has("(?:zi[ck]h?|zig|di[ck]h?|gi[ck]h?) ?(?:za[ck]h?|zag|da[ck]h?|gia[ck])|ngoan ngoeo") -> ZIGZAG
+                has("tron (?:di|tim|nao)|di tron|choi tron|nap (?:di|nao)|bien mat|u oa") && accent("trốn", "núp", "nấp", "biến mất", "òa", "oà") -> HIDE
                 has("lon nhao|nhao lon|lon meo|san ?to|lon (?:\\w+ )?vong|lon (?:\\w+ )?cai") -> FLIP
                 has("xoay|quay") && !has("man hinh|phim|video|clip|lai|so|ve") -> SPIN
                 has("(?:chay|bay|bo|di|boi|dao|luon)\\b.*\\b(?:vong|quanh)") || Regex("chay( di| nao| nhanh| len)*").matches(s) -> LAP
                 has("nhay mua|khieu vu|nhun nhay|mua may|mua lan") || has("mua") && !bare && "múa" in raw -> DANCE
                 has("nhay") -> JUMP
+                has("bay (?:len|cao|di|nao)|cat canh") && accent("bay", "cất cánh") -> FLY
+                has("cui (?:chao|dau|nguoi)|khoanh tay") -> BOW
+                has("vo tay|hoan ho") -> CLAP
+                has("cuoi") && accent("cười") -> LAUGH
+                has("lac (?:lu|hong|mong|nguoi|dau|di)|dung dua") && accent("lắc", "đung đưa") -> SWAY
+                has("the duc|tap gym|hit dat|squat") -> GYM
+                has("an (?:di|nao|thoi|com|banh|moi|ngon)|cho an|an pho mai") && accent("ăn") -> EAT
                 has("vay (?:tay|cang|canh|duoi|chan|chao)|(?:gio|dua) (?:tay|cang|canh|chan)|xin chao|hello") || has("chao") && accent("chào") -> WAVE
                 has("keu|len tieng|cat tieng") || has("sua|hat|gay") && !bare && listOf("sủa", "hát", "gáy").any { it in raw } -> CRY
                 has("phong to|to len|lon len|to ra|khong lo") -> BIG
+                has("(?:sang|qua|ben|ve|re) (?:ben |phia )?trai") && accent("trái") -> LEFT
+                has("(?:sang|qua|ben|ve|re) (?:ben |phia )?phai") && accent("phải") -> RIGHT
+                has("(?:len|leo) tren|leo (?:len|cao)|len (?:cao|dinh|noc)") -> UP
+                has("xuong (?:duoi|day|chan)|(?:di|chay|leo|tuot) xuong") -> DOWN
                 has("thu nho|nho lai|be lai|nho di|be di|nho xiu|be xiu|ti hon") -> SMALL
                 has("binh thuong|nhu cu|tro lai|bien lai") -> RESET
                 has("(?:lai|den|toi|qua) (?:day|gan)") -> COME

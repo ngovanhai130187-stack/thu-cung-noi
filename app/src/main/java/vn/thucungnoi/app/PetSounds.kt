@@ -28,6 +28,7 @@ object PetVoice {
             Species.DUCK -> join(quack(), silence(0.06f), quack())
             Species.BIRD -> join(*Array(4) { i -> join(tone(0.075f, 0.2f, 0.06f) { t -> 2300f + 260f * (i % 2) + 1100f * sin(t * 3.1f) }, silence(0.045f)) })
             Species.RABBIT -> join(*Array(3) { i -> join(tone(0.06f, 0.16f, 0.12f) { t -> 1250f + 120f * i + 420f * sin(t * 3.1f) }, silence(0.06f)) })
+            Species.MOUSE -> join(*Array(3) { i -> join(tone(0.055f, 0.17f, 0.08f) { t -> 2050f + 180f * (i % 2) + 650f * sin(t * 3.1f) }, silence(if (i == 1) 0.09f else 0.04f)) })
             Species.RACCOON -> join(*Array(5) { i -> join(tone(0.05f, 0.22f, 0.4f) { t -> 780f + 40f * i - 200f * t }, silence(0.03f)) })
         }
     }

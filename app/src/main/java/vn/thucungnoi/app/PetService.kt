@@ -113,6 +113,7 @@ class PetService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         settings.listen(onSettings)
+        power.addThermalStatusListener(mainExecutor, onHeat)
         running = this
     }
 
@@ -155,12 +156,12 @@ class PetService : Service() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (hidden || landscape && config.hideLandscape) { removeOverlay(); talk(config); return }
         val current = overlay
-        if (current != null) { current.saver = power.isPowerSaveMode; current.apply(config); current.setPaused(!awake); talk(config); return }
+        if (current != null) { current.saver = gentle; current.apply(config); current.setPaused(!awake); talk(config); return }
         val next = PetOverlay(windowContext, config) { startActivity(ListenActivity.intent(this)) }
         try {
             next.show()
             overlay = next
-            next.saver = power.isPowerSaveMode
+            next.saver = gentle
             next.setPaused(!awake)
             next.greet()
             talk(config)
@@ -170,7 +171,12 @@ class PetService : Service() {
         }
     }
 
-    private fun talk(config: PetConfig) = talker.apply(config, overlay != null && awake && config.enabled, micReady)
+    /** Máy đang ấm lên, do bất cứ ứng dụng nào: con vật vẽ thưa lại; nóng hẳn thì thôi nghe từ khóa tới khi nguội. */
+    private var heat = 0
+    private val gentle get() = power.isPowerSaveMode || heat >= PowerManager.THERMAL_STATUS_MODERATE
+    private val onHeat = PowerManager.OnThermalStatusChangedListener { if (it != heat) { heat = it; if (overlay != null) apply() } }
+
+    private fun talk(config: PetConfig) = talker.apply(config, overlay != null && awake && config.enabled, micReady && heat < PowerManager.THERMAL_STATUS_SEVERE)
 
     private fun removeOverlay() { overlay?.remove(); overlay = null }
 
@@ -184,6 +190,7 @@ class PetService : Service() {
     override fun onDestroy() {
         if (running === this) running = null
         settings.unlisten(onSettings)
+        power.removeThermalStatusListener(onHeat)
         unregisterReceiver(receiver)
         main.removeCallbacksAndMessages(null)
         talker.close()

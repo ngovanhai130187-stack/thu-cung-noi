@@ -54,7 +54,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         setOnClickListener { saying = null; kick() }
     }, "Lời nói")
     /** Cảnh lễ phủ cả màn hình, chạm xuyên qua được. */
-    private val festival = Floating(ModelView(context, 0.75f), "Cảnh ngày lễ", through = true)
+    private val festival = Floating(ModelView(context, 0.5f), "Cảnh ngày lễ", through = true)
     private var today: LocalDate? = null
     private var season: Coming? = null
     private var festK = 0f
@@ -65,7 +65,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     private var askedFor = 0f
     private var askedBy = emptyList<PetSim>()
     private var askedFrom = emptyList<Pair<Float, Float>>()
-    /** Máy đang tiết kiệm pin: vẽ thưa hơn, bỏ thời tiết và cảnh lễ. */
+    /** Máy đang tiết kiệm pin hay đang nóng: vẽ thưa hơn, bỏ thời tiết và cảnh lễ. */
     var saver = false
     private var saying: PetSim? = null
     private var sayingUntil = 0L
@@ -120,7 +120,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         val own = asked
         val show = own ?: s?.holiday?.show
         festival.sync(festK > 0f && show != null, festival.wide / 2, festival.tall / 2)
-        if (festK <= 0f || show == null || now - festDrawnAt < 30_000_000L) return
+        if (festK <= 0f || show == null || now - festDrawnAt < (FEST_MS - 6) * 1_000_000) return
         festDrawnAt = now
         val w = festival.view.width.toFloat(); val h = festival.view.height.toFloat()
         if (w <= 0f) return
@@ -235,8 +235,8 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     private fun tick(now: Long) {
         if (!alive) return
         Choreographer.getInstance().removeFrameCallback(frame)
-        // Màn 120 Hz thì vẽ 60 hình một giây là đủ mượt; tiết kiệm pin thì 30.
-        if (lastFrame != 0L && now - lastFrame < (if (saver) 28_000_000L else 10_500_000L)) { Choreographer.getInstance().postFrameCallback(frame); return }
+        // Màn 120 Hz thì lúc nhanh nhất cũng chỉ vẽ 60 hình một giây.
+        if (lastFrame != 0L && now - lastFrame < 10_500_000L) { Choreographer.getInstance().postFrameCallback(frame); return }
         val dt = if (lastFrame == 0L) 0f else (now - lastFrame) / 1e9f
         lastFrame = now
         // Thanh điều hướng có thể đổi chiều cao mà cửa sổ nổi không được báo.
@@ -247,14 +247,14 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         moveWindows()
         // Trong lúc chạy ở trên có thể đã có lời gọi vẽ gấp; giữ đúng một lượt chờ.
         Choreographer.getInstance().removeFrameCallback(frame); handler.removeCallbacks(slowTick)
-        // Ngồi yên và ngủ thì vẽ thưa để đỡ tốn pin.
-        if (world.busy) Choreographer.getInstance().postFrameCallback(frame)
-        else {
-            val asleep = world.pets.all { it.act == Act.SLEEP || it.act == Act.INSIDE } && world.lure == null
-            val lively = festK > 0f || greetFor > 0f || world.lively || !saver && world.weather > 0f && config.members.any { it.weather != Weather.NONE }
-            handler.postDelayed(slowTick, (if (lively) 28L else if (asleep) 140L else 55L) * if (saver) 2 else 1)
-        }
+        val pace = world.frameMs(::weathered).let { if (festK > 0f || greetFor > 0f) minOf(it, FEST_MS) else it }
+        val gap = if (saver && pace > 16L) pace * 2 else pace
+        // Hẹn sớm hơn vài mili giây để rơi đúng vào nhịp màn hình cần vẽ, các nhịp ở giữa máy được nghỉ.
+        if (gap <= 16L) Choreographer.getInstance().postFrameCallback(frame)
+        else handler.postDelayed(slowTick, (gap - 6 - (System.nanoTime() - now) / 1_000_000).coerceAtLeast(1))
     }
+
+    private fun weathered(sim: PetSim) = !saver && world.weather > 0f && config.member(sim.species).weather != Weather.NONE
 
     /** Bỏ nhịp chậm đang chờ để phản hồi ngay. */
     private fun kick() {
@@ -268,9 +268,10 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         // Thứ tự thêm cửa sổ là thứ tự chồng lớp: chuồng dưới cùng.
         house.sync(config.house != House.NONE, world.houseX, world.houseY)
         house.view.draw3d()
+        val now = lastFrame / 1_000_000
         val l = world.lure
         lure.sync(l != null, l?.x ?: 0f, l?.y ?: 0f)
-        if (l != null) lure.view.draw3d(l)
+        if (l != null) lure.view.draw3d(l, now)
         val e = world.errand
         badge.sync(e != null, e?.x ?: 0f, e?.y ?: 0f)
         if (e != null) {
@@ -282,7 +283,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
             val box = config.size * PET_BOX * sim.scale
             win.resize(box, box)
             win.sync(sim.act != Act.INSIDE, sim.x, sim.y - sim.hop)
-            if (sim.act != Act.INSIDE) win.view.draw3d()
+            if (sim.act != Act.INSIDE) win.view.draw3d(now)
         }
         val talker = saying?.takeIf { it in world.pets && it.act != Act.INSIDE && SystemClock.uptimeMillis() < sayingUntil }
         saying = talker
@@ -294,7 +295,7 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
             bubble.sync(true, world.clampX(talker.x, halfW), if (above - halfH < world.top) talker.y + r + halfH else above)
         } else bubble.sync(false, 0f, 0f)
         toy.sync(world.toy != Toy.NONE, world.toyX, world.toyY)
-        if (world.toy != Toy.NONE) toy.view.draw3d()
+        if (world.toy != Toy.NONE) toy.view.draw3d(now)
     }
 
     /** Một cửa sổ nổi, chỉ được thêm vào khi cần lần đầu; lúc ẩn thì không chắn chạm. */
@@ -349,6 +350,9 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         private val effects = Effects()
         private val touch = PetTouch()
         private var lastTap = 0L
+        private var drawnAt = 0L
+        private var drawnAct: Act? = null
+        private var drawnMember: Member? = null
         private val top = object : View(context) {
             override fun onDraw(canvas: Canvas) {
                 effects.around(canvas, sim, width / 2f, height / 2f, config.size * sim.scale * dp)
@@ -363,8 +367,13 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
             contentDescription = sim.species.label
         }
 
-        fun draw3d() {
-            model.show(listOf(placedPet(sim, config.member(sim.species), if (sim.act == Act.HELD || saver) 0f else world.weather, width / 2f, height / 2f, config.size * sim.scale * dp, hat)))
+        /** Con đang chạy vẽ đều, con ngồi yên hay ngủ chỉ vẽ lại vài lần mỗi giây. */
+        fun draw3d(now: Long) {
+            if (width == 0) return
+            val member = config.member(sim.species)
+            if (sim.act == drawnAct && member == drawnMember && now - drawnAt < sim.frameMs(weathered(sim)) - 6) return
+            drawnAt = now; drawnAct = sim.act; drawnMember = member
+            model.show(listOf(placedPet(sim, member, if (sim.act == Act.HELD || saver) 0f else world.weather, width / 2f, height / 2f, config.size * sim.scale * dp, hat)))
             top.invalidate()
         }
 
@@ -398,11 +407,17 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     private inner class HouseView : FrameLayout(context) {
         private val model = ModelView(context)
         private var downX = 0f; private var downY = 0f; private var moved = false
+        private var drawn: Any? = null
+        private var drawnAt = 0f
 
         init { addView(model); contentDescription = "Chuồng" }
 
         fun draw3d() {
-            if (config.house == House.NONE) return
+            if (config.house == House.NONE || width == 0) return
+            // Chuồng trống thì đứng yên, chỉ vẽ một lần; có con ở trong mới có khói bay.
+            val look = listOf(config.house, world.inside, config.size, width)
+            if (look == drawn && (world.inside == 0 || world.clock - drawnAt < 0.2f)) return
+            drawn = look; drawnAt = world.clock
             model.show(listOf(placedHouse(config.house, world.inside, world.clock, width / 2f, height / 2f, config.size * dp)))
         }
 
@@ -424,8 +439,15 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
     @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
     private inner class LureView : FrameLayout(context) {
         private val model = ModelView(context)
+        private var drawnAt = 0L
+        private var drawn: Lure? = null
         init { addView(model) }
-        fun draw3d(l: Lure) = model.show(listOf(Placed(Models.lure(l), width / 2f, height * 0.84f, height * 0.95f)))
+        fun draw3d(l: Lure, now: Long) {
+            if (width == 0) return
+            if (l === drawn && now - drawnAt < if (l.flies) 27 else 60) return
+            drawn = l; drawnAt = now
+            model.show(listOf(Placed(Models.lure(l), width / 2f, height * 0.84f, height * 0.95f)))
+        }
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { world.screenTouched(); kick() }
             return e.actionMasked != MotionEvent.ACTION_OUTSIDE
@@ -443,8 +465,16 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
 
         init { addView(model); addView(dot) }
 
-        fun draw3d() {
+        private var drawnToy: Toy? = null
+        private var drawnSpin = 0f
+        private var dotAt = 0L
+
+        fun draw3d(now: Long) {
+            if (width == 0) return
             val laser = world.toy == Toy.LASER
+            // Bóng đứng yên thì không cần vẽ lại; chấm laser chỉ nhấp nháy nhẹ.
+            if (drawnToy == world.toy && if (laser) now - dotAt < 94 else drawnSpin == world.toySpin) return
+            drawnToy = world.toy; drawnSpin = world.toySpin; dotAt = now
             model.visibility = if (laser) GONE else VISIBLE
             dot.visibility = if (laser) VISIBLE else GONE
             if (laser) dot.invalidate()
@@ -479,7 +509,8 @@ class PetOverlay(private val context: Context, private var config: PetConfig, pr
         const val GREET_S = 7f
         const val ASKED_S = 11f
         const val FEST_CYCLE = 120f
-        const val FEST_SPELL = 24f
+        const val FEST_SPELL = 14f
+        const val FEST_MS = 40L
         const val PET_BOX = 1.4f
         const val HOUSE_BOX = 1.9f
         const val TOY_BOX = 48f

@@ -75,5 +75,11 @@ enum class Species(
         Coat("Xám khói", 0xFFA9A6B0.toInt(), 0xFFF3F1F4.toInt(), 0xFFEFA9B4.toInt()),
         Coat("Nâu kem", 0xFFD9A874.toInt(), 0xFFFFF0DA.toInt(), 0xFFF0A7A2.toInt()),
         Coat("Tai cụp", 0xFFC98C5E.toInt(), 0xFFFFF3E4.toInt(), 0xFFEFA39C.toInt()),
+    )),
+    MOUSE("Chuột", LureKind.CHEESE, Weather.LEAVES, 64f, 470f, listOf(
+        Coat("Xám khói", 0xFFA4A9B8.toInt(), 0xFFF5F0F2.toInt(), 0xFFF7A8B8.toInt(), ink = 0xFF4A3E4C.toInt()),
+        Coat("Trắng sữa", 0xFFFCF8F3.toInt(), 0xFFFFFFFF.toInt(), 0xFFF9B4C0.toInt(), ink = 0xFF6B4A50.toInt()),
+        Coat("Nâu hạt dẻ", 0xFFC08A5C.toInt(), 0xFFFFEFD9.toInt(), 0xFFF3A59E.toInt(), ink = 0xFF5A3826.toInt()),
+        Coat("Xanh mộng", 0xFF8FB4E0.toInt(), 0xFFF2F7FD.toInt(), 0xFFFFB3C6.toInt(), ink = 0xFF33456B.toInt()),
     ));
 }

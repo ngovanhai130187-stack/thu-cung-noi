@@ -30,9 +30,11 @@ object GlStage {
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private lateinit var config: EGLConfig
     private var program = 0
-    private val buffers = IntArray(Shape.entries.size)
-    private val counts = IntArray(Shape.entries.size)
-    private val at = HashMap<String, Int>()
+    /** Mỗi khối ở mỗi mức chi tiết có hai vùng nhớ: đỉnh và thứ tự nối đỉnh. */
+    private val buffers = IntArray(Shape.entries.size * Meshes.LEVELS * 2)
+    private val counts = IntArray(Shape.entries.size * Meshes.LEVELS)
+    private var aP = 0; private var aN = 0
+    private var uView = 0; private var uPart = 0; private var uEye = 0
     private var broken = false
     private val real = IntArray(2)
 
@@ -97,41 +99,39 @@ object GlStage {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glUniform3fv(u("uEye"), 1, Camera.eye, 0)
+        GLES20.glUniform3fv(uEye, 1, Camera.eye, 0)
         for (item in items) {
             // Con đứng dưới che con đứng trên, nên mỗi con dùng riêng vùng chiều sâu.
             if (items.size > 1) GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-            GLES20.glUniformMatrix4fv(u("uView"), 1, false, Camera.view(item.x, item.y, item.unit, w.toFloat(), h.toFloat()), 0)
-            parts(item.scene)
+            GLES20.glUniformMatrix4fv(uView, 1, false, Camera.view(item.x, item.y, item.unit, w.toFloat(), h.toFloat()), 0)
+            parts(item.scene, item.unit * real[0] / w)
         }
         EGL14.eglSwapBuffers(display, surface)
     }
 
-    private fun parts(s: FloatArray) {
-        val pos = at.getValue("aP"); val nor = at.getValue("aN")
+    /** [unit] là số điểm ảnh thật của một đơn vị dài, để chọn mức chi tiết. */
+    private fun parts(s: FloatArray, unit: Float) {
         var o = 0
+        var bound = -1
+        var shadow = false
         while (o < s.size) {
-            val shape = s[o + 30].toInt()
-            GLES20.glUniformMatrix4fv(u("uModel"), 1, false, s, o)
-            fun inv(k: Int) = 1f / (s[o + k] * s[o + k] + s[o + k + 1] * s[o + k + 1] + s[o + k + 2] * s[o + k + 2]).coerceAtLeast(1e-9f)
-            GLES20.glUniform3f(u("uInv"), inv(0), inv(4), inv(8))
-            GLES20.glUniform3fv(u("uBase"), 1, s, o + 16)
-            GLES20.glUniform3fv(u("uUnder"), 1, s, o + 19)
-            GLES20.glUniform3fv(u("uAccent"), 1, s, o + 22)
-            GLES20.glUniform4fv(u("uMask"), 1, s, o + 25)
-            GLES20.glUniform1f(u("uSkin"), s[o + 29])
-            GLES20.glUniform1f(u("uGloss"), s[o + 31])
-            GLES20.glDepthMask(s[o + 29].toInt() != Skin.SHADOW.ordinal)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[shape])
-            GLES20.glVertexAttribPointer(pos, 3, GLES20.GL_FLOAT, false, 24, 0)
-            GLES20.glVertexAttribPointer(nor, 3, GLES20.GL_FLOAT, false, 24, 12)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, counts[shape])
+            fun len(k: Int) = s[o + k] * s[o + k] + s[o + k + 1] * s[o + k + 1] + s[o + k + 2] * s[o + k + 2]
+            GLES20.glUniform4fv(uPart, 8, s, o)
+            val flat = s[o + 29].toInt() == Skin.SHADOW.ordinal
+            if (flat != shadow) { shadow = flat; GLES20.glDepthMask(!flat) }
+            val mesh = s[o + 30].toInt() * Meshes.LEVELS + Meshes.level(kotlin.math.sqrt(maxOf(len(0), len(4), len(8))) * unit)
+            if (mesh != bound) {
+                bound = mesh
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[mesh * 2])
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, buffers[mesh * 2 + 1])
+                GLES20.glVertexAttribPointer(aP, 3, GLES20.GL_FLOAT, false, 24, 0)
+                GLES20.glVertexAttribPointer(aN, 3, GLES20.GL_FLOAT, false, 24, 12)
+            }
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, counts[mesh], GLES20.GL_UNSIGNED_SHORT, 0)
             o += Rig.STRIDE
         }
-        GLES20.glDepthMask(true)
+        if (shadow) GLES20.glDepthMask(true)
     }
-
-    private fun u(name: String) = at.getValue(name)
 
     private fun load() {
         program = GLES20.glCreateProgram()
@@ -144,16 +144,20 @@ object GlStage {
             GLES20.glAttachShader(program, id)
         }
         GLES20.glLinkProgram(program)
-        for (n in listOf("aP", "aN")) { at[n] = GLES20.glGetAttribLocation(program, n); GLES20.glEnableVertexAttribArray(at.getValue(n)) }
-        for (n in listOf("uModel", "uView", "uInv", "uBase", "uUnder", "uAccent", "uMask", "uSkin", "uGloss", "uEye")) at[n] = GLES20.glGetUniformLocation(program, n)
+        aP = GLES20.glGetAttribLocation(program, "aP"); aN = GLES20.glGetAttribLocation(program, "aN")
+        GLES20.glEnableVertexAttribArray(aP); GLES20.glEnableVertexAttribArray(aN)
+        fun u(name: String) = GLES20.glGetUniformLocation(program, name)
+        uView = u("uView"); uPart = u("uPart"); uEye = u("uEye")
         GLES20.glGenBuffers(buffers.size, buffers, 0)
-        Shape.entries.forEach { s ->
-            val data = Meshes.build(s)
-            counts[s.ordinal] = data.size / 6
-            val b = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(data)
-            b.position(0)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[s.ordinal])
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.size * 4, b, GLES20.GL_STATIC_DRAW)
+        for (s in Shape.entries) for (level in 0 until Meshes.LEVELS) {
+            val mesh = Meshes.build(s, level); val i = s.ordinal * Meshes.LEVELS + level
+            counts[i] = mesh.index.size
+            val v = ByteBuffer.allocateDirect(mesh.data.size * 4).order(ByteOrder.nativeOrder()).apply { asFloatBuffer().put(mesh.data) }
+            val n = ByteBuffer.allocateDirect(mesh.index.size * 2).order(ByteOrder.nativeOrder()).apply { asShortBuffer().put(mesh.index) }
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[i * 2])
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, mesh.data.size * 4, v, GLES20.GL_STATIC_DRAW)
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, buffers[i * 2 + 1])
+            GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, mesh.index.size * 2, n, GLES20.GL_STATIC_DRAW)
         }
     }
 }

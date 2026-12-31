@@ -161,7 +161,7 @@ class Talker(private val context: Context, private val overlay: () -> PetOverlay
         // Máy để im lặng, đang gọi điện hay đang phát nhạc thì chỉ hiện chữ.
         if (!aloud || !config.voice || !ttsReady || audio.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.mode != AudioManager.MODE_NORMAL || audio.isMusicActive) return
         val engine = tts ?: return
-        engine.setPitch(when (who) { Species.BIRD -> 1.7f; Species.CAT, Species.CHICKEN, Species.DUCK, Species.RABBIT -> 1.45f; Species.DOG, Species.CAPYBARA -> 0.85f; else -> 1.2f })
+        engine.setPitch(when (who) { Species.BIRD, Species.MOUSE -> 1.7f; Species.CAT, Species.CHICKEN, Species.DUCK, Species.RABBIT -> 1.45f; Species.DOG, Species.CAPYBARA -> 0.85f; else -> 1.2f })
         speaking = true; tune()
         main.removeCallbacks(spoken); main.postDelayed(spoken, 15_000)
         engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "pet")

@@ -19,7 +19,7 @@ object Models {
     /** Bộ lộc: vàng óng, điểm đỏ, con nào mặc cũng hợp. */
     private val LUCKY = Coat("Lộc", 0xFFFFC21C.toInt(), 0xFFFFF2B8.toInt(), 0xFFF0452F.toInt(), ink = 0xFF7A3412.toInt())
 
-    private val PetSim.showing get() = act == Act.SPIN || act == Act.JUMP || act == Act.FLIP || act == Act.DANCE || act == Act.WAVE
+    private val PetSim.showing get() = act in SHOWING
 
     /** Tay bên [k] giơ cao tới đâu, 0 đến 1, khi chào và khi diễn. */
     private fun raise(sim: PetSim, k: Int): Float = when (sim.act) {
@@ -27,7 +27,14 @@ object Models {
         Act.WAVE -> min(1f, sim.actTime * 5f) * if (k > 0) 1f else 0.35f
         Act.DANCE -> 0.5f + 0.5f * sin(sim.actTime * 8.4f + if (k > 0) 0f else PI.toFloat())
         Act.JUMP, Act.FLIP -> 0.7f
-        Act.SPIN -> 0.4f
+        Act.SPIN, Act.ROLL, Act.SWAY -> 0.4f
+        // Vỗ tay: hai tay cùng giơ rồi đập vào nhau.
+        Act.CLAP -> 0.62f + 0.16f * sin(sim.actTime * 16f)
+        Act.LAUGH -> 0.25f + 0.10f * sin(sim.actTime * 13f)
+        Act.GYM -> 0.5f - 0.5f * cos(sim.actTime * 2f * PI.toFloat() / 0.8f)
+        Act.FLY -> 0.75f + 0.25f * sin(sim.actTime * 24f)
+        // Che mắt trước khi biến mất.
+        Act.HIDE -> 0.8f
         else -> 0f
     }
 
@@ -45,13 +52,24 @@ object Models {
             Act.POUNCE -> if (sim.speed > 0f) 0.14f else 0f
             else -> 0f
         }
-        if (sim.act != Act.HELD) r.part(Shape.DISC, 0f, 0.005f, 0f, 0.42f - lift * 0.4f, 1f, 0.40f - lift * 0.4f, 0, Skin.SHADOW)
+        if (sim.act != Act.HELD && sim.pop > 0.3f) r.part(Shape.DISC, 0f, 0.005f, 0f, 0.42f - lift * 0.4f, 1f, 0.40f - lift * 0.4f, 0, Skin.SHADOW)
         if (sim.guise == Guise.LUCKY) fortune(r, t)
         r.move(0f, lift, 0f)
         if (sim.roll != 0f) { r.move(0f, 0.5f, 0f); r.turnX(sim.roll); r.move(0f, -0.5f, 0f) }
-        if (sim.act == Act.DANCE) r.turnZ(sin(sim.actTime * 4.2f) * 9f)
-        // Thu nhỏ một chút để tai thỏ nằm trọn trong khung.
-        if (sim.species == Species.RABBIT) r.scale(0.90f)
+        if (sim.tilt != 0f) { r.move(0f, 0.45f, 0f); r.turnZ(sim.tilt); r.move(0f, -0.45f, 0f) }
+        if (sim.pop != 1f) r.scale(max(0.001f, sim.pop))
+        val beat = sim.actTime
+        when (sim.act) {
+            Act.DANCE -> r.turnZ(sin(beat * 4.2f) * 9f)
+            Act.SWAY -> r.turnZ(sin(beat * 5.2f) * 15f)
+            // Cua thấp và bè ngang nên chỉ cúi nhẹ, kẻo càng lún xuống đất.
+            Act.BOW -> r.turnX((if (sim.species == Species.CRAB) 13f else 34f) * sin(min(beat / 1.8f, 1f) * PI.toFloat()))
+            Act.LAUGH -> { r.turnX(-7f); r.turnZ(sin(beat * 13f) * 4f) }
+            Act.GYM -> { val q = 0.5f - 0.5f * cos(beat * 2f * PI.toFloat() / 0.8f); r.scale(1f + 0.05f * q, 1f - 0.20f * (1f - q), 1f + 0.05f * q) }
+            else -> Unit
+        }
+        // Thu nhỏ một chút để tai thỏ nằm trọn trong khung, và để chuột trông bé nhất đàn.
+        if (sim.species == Species.RABBIT) r.scale(0.90f) else if (sim.species == Species.MOUSE) r.scale(0.93f)
         // Cua đi ngang, nên lúc chạy nó xoay người vuông góc với hướng đi.
         val sideways = sim.species == Species.CRAB && (sim.act == Act.WALK || sim.act == Act.POUNCE)
         r.turnY(sim.yaw * 180f / PI.toFloat() - if (sideways) 90f * sim.facing else 0f)
@@ -74,6 +92,7 @@ object Models {
         Species.DOG -> Build(0.23f, 0.22f, 0.33f, 0.31f, 0.285f, 0.29f, 0.08f)
         Species.CAPYBARA -> Build(0.29f, 0.26f, 0.38f, 0.255f, 0.245f, 0.30f, 0.085f)
         Species.PIG -> Build(0.29f, 0.265f, 0.34f, 0.31f, 0.28f, 0.28f, 0.08f)
+        Species.MOUSE -> Build(0.205f, 0.21f, 0.26f, 0.295f, 0.265f, 0.275f, 0.066f)
         Species.RABBIT -> Build(0.225f, 0.225f, 0.275f, 0.30f, 0.275f, 0.27f, 0.076f)
         else -> Build(0.235f, 0.225f, 0.32f, 0.345f, 0.275f, 0.28f, 0.078f)
     }
@@ -94,7 +113,7 @@ object Models {
     }
 
     private fun legColor(s: Species, c: Coat) = if (s == Species.RACCOON) c.accent else c.base
-    private fun sock(s: Species, c: Coat) = if (s == Species.RACCOON) c.accent else if (s == Species.CAPYBARA || s == Species.PIG) shade(c.base, 0.8f) else c.light
+    private fun sock(s: Species, c: Coat) = if (s == Species.RACCOON) c.accent else if (s == Species.MOUSE) mix(c.accent, WHITE, 0.25f) else if (s == Species.CAPYBARA || s == Species.PIG) shade(c.base, 0.8f) else c.light
 
     private fun leg(r: Rig, x: Float, y: Float, z: Float, len: Float, swing: Float, s: Species, b: Build, c: Coat) = r.group {
         move(x, y, z); turnX(-swing)
@@ -160,6 +179,7 @@ object Models {
         val breathe = 1f + sin(t * 1.6f) * 0.03f
         r.part(Shape.BALL, 0f, 0.19f * breathe, -0.08f, b.bw * 1.35f, 0.20f * breathe, b.bl * 1.12f, c.base, bodySkin(c), c.accent, c.light, 0f, -1f, 0.3f, 0.8f)
         for (k in intArrayOf(-1, 1)) r.part(Shape.BALL, k * 0.15f, 0.045f, 0.36f, 0.07f, 0.048f, 0.12f, sock(s, c))
+        if (s == Species.MOUSE) r.string(30, { 0.026f - 0.012f * it }, { c.accent }) { u -> val a = 3.0f - 2.3f * u; Triple(sin(a) * b.bw * 1.75f, 0.03f, cos(a) * b.bl * 1.35f - 0.04f) }
         if (s == Species.CAT || s == Species.RACCOON || s == Species.DOG) r.string(
             24, { if (s == Species.RACCOON) 0.085f - 0.03f * it else 0.05f },
             { i -> if (s == Species.RACCOON && i % 7 > 3) c.accent else c.base },
@@ -197,6 +217,10 @@ object Models {
                 Triple(x + sin(u * 9f) * 0.045f, y + 0.02f + cos(u * 9f) * 0.045f, z - 0.02f - 0.11f * u + w * 0.1f)
             }
             Species.RABBIT -> r.ball(x + w * 0.3f, y, z - 0.02f, 0.095f, c.light)
+            // Đuôi mảnh, dài, cong vút lên như dấu hỏi.
+            Species.MOUSE -> r.string(34, { 0.030f - 0.014f * it }, { c.accent }) { u ->
+                Triple(x + 0.10f * u + 0.17f * sin(u * 3.6f) + w * 1.5f * u, y - 0.02f + 0.46f * u * u, z - 0.24f * sin(u * 2.1f))
+            }
             else -> r.ball(x, y - 0.03f, z + 0.01f, 0.05f, c.base)
         }
     }
@@ -213,7 +237,7 @@ object Models {
         }
         r.part(Shape.BALL, 0f, 0f, 0f, b.hw, b.hh, b.hd, c.base, skin, c.accent, c.light)
         ears(r, s, b, c, t)
-        r.group { move(0f, b.hh * 0.86f, 0.01f); if (s == Species.RABBIT) scale(0.82f) else if (s == Species.CAPYBARA) scale(0.85f); turnX(-5f); Scenery.hat(this, hat, t) }
+        r.group { move(0f, b.hh * 0.86f, 0.01f); if (s == Species.RABBIT || s == Species.MOUSE) scale(0.82f) else if (s == Species.CAPYBARA) scale(0.85f); turnX(-5f); Scenery.hat(this, hat, t) }
         when (s) {
             Species.CAPYBARA -> {
                 r.part(Shape.BALL, 0f, -0.05f, 0.17f, 0.195f, 0.165f, 0.20f, c.base, under = c.light, dx = 0f, dy = -0.2f, dz = 1f, cut = 0.55f)
@@ -231,11 +255,11 @@ object Models {
                 for (k in intArrayOf(-1, 1)) r.part(Shape.BALL, k * 0.048f, -0.085f, pz, if (dog) 0.085f else 0.07f, 0.06f, if (dog) 0.10f else 0.07f, c.light)
                 r.part(Shape.BALL, 0f, -0.135f, pz - 0.015f, 0.055f, 0.04f, 0.06f, c.light)
                 r.part(Shape.BALL, 0f, -0.045f, pz + (if (dog) 0.092f else 0.062f), if (dog) 0.046f else 0.030f, if (dog) 0.034f else 0.022f, 0.026f,
-                    if (s == Species.CAT || s == Species.RABBIT) 0xFFE58583.toInt() else DARK, gloss = 0.3f)
+                    if (s == Species.CAT || s == Species.RABBIT) 0xFFE58583.toInt() else if (s == Species.MOUSE) 0xFFF27D93.toInt() else DARK, gloss = 0.3f)
                 mouth(r, -0.098f, pz + (if (dog) 0.088f else 0.066f), 0.032f, c)
-                if (s == Species.RABBIT) for (k in intArrayOf(-1, 1)) r.part(Shape.BALL, k * 0.0155f, -0.128f, pz + 0.050f, 0.0155f, 0.028f, 0.012f, WHITE, gloss = 0.2f)
+                if (s == Species.RABBIT || s == Species.MOUSE) for (k in intArrayOf(-1, 1)) r.part(Shape.BALL, k * 0.0155f, -0.128f, pz + 0.050f, 0.0155f, 0.028f, 0.012f, WHITE, gloss = 0.2f)
                 if (dog && eyes == Eyes.HAPPY) r.part(Shape.BALL, 0f, -0.15f, pz + 0.05f, 0.034f, 0.05f, 0.02f, 0xFFF08A8A.toInt())
-                if (s == Species.CAT) for (k in intArrayOf(-1, 1)) for (j in 0..1) r.group {
+                if (s == Species.CAT || s == Species.MOUSE) for (k in intArrayOf(-1, 1)) for (j in 0..1) r.group {
                     move(k * 0.10f, -0.075f - j * 0.032f, pz + 0.035f); turnZ(k * (6f - 14f * j)); turnY(k * -22f)
                     part(Shape.BALL, k * 0.07f, 0f, 0f, 0.07f, 0.0045f, 0.0045f, shade(c.light, 0.86f))
                 }
@@ -285,6 +309,7 @@ object Models {
         Species.RACCOON -> 0xFFD08A2C.toInt()
         Species.CHICKEN -> 0xFFB5622A.toInt()
         Species.RABBIT -> 0xFFA9506A.toInt()
+        Species.MOUSE -> 0xFF6A4A9C.toInt()
         Species.BIRD, Species.DUCK -> 0xFF4E6FD6.toInt()
         else -> 0xFF2E9BDC.toInt()
     }
@@ -332,6 +357,12 @@ object Models {
                     part(Shape.BALL, 0f, 0.20f, 0f, 0.075f, 0.24f, 0.048f, c.base)
                     part(Shape.BALL, 0f, 0.20f, if (lop) -0.020f else 0.022f, 0.044f, 0.185f, 0.032f, c.accent)
                 }
+                Species.MOUSE -> {
+                    // Tai tròn mỏng như chiếc lá, vểnh ra hai bên, lòng tai hồng.
+                    move(k * 0.225f, b.hh * 0.66f, -0.04f); turnZ(k * -(34f + tw)); turnY(k * -10f)
+                    part(Shape.BALL, 0f, 0.115f, 0f, 0.150f, 0.158f, 0.040f, c.base)
+                    part(Shape.BALL, 0f, 0.112f, 0.024f, 0.108f, 0.116f, 0.026f, c.accent, Skin.SOFT, under = mix(c.accent, WHITE, 0.45f), dy = -1f, cut = 0.2f)
+                }
                 Species.CAPYBARA -> {
                     move(k * 0.165f, b.hh * 0.84f, -0.09f); turnZ(k * -(24f + tw))
                     part(Shape.BALL, 0f, 0.02f, 0f, 0.055f, 0.065f, 0.032f, shade(c.base, 0.85f))
@@ -370,7 +401,7 @@ object Models {
             Act.PETTED -> { r.turnZ(sin(t * 5f) * 7f); flap = 42f; eyes = Eyes.HAPPY }
             Act.DIZZY -> { r.turnZ(sin(t * 7f) * 11f); flap = 62f; eyes = Eyes.DIZZY }
             Act.HELD -> { r.turnZ(sin(t * 5f) * 6f); flap = 78f + sin(t * 18f) * 30f; eyes = Eyes.WIDE }
-            Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> { flap = 62f + sin(sim.actTime * 18f) * 34f; eyes = Eyes.HAPPY }
+            in SHOWING -> { flap = 62f + sin(sim.actTime * 18f) * 34f; eyes = Eyes.HAPPY }
             Act.SLEEP -> { r.scale(1.08f, 0.86f + sin(t * 1.6f) * 0.015f, 1.08f); flap = 5f; eyes = Eyes.CLOSED }
             else -> Unit
         }
@@ -408,7 +439,7 @@ object Models {
         val asleep = act == Act.SLEEP
         val eyes = when (act) {
             Act.SLEEP -> Eyes.CLOSED; Act.DIZZY -> Eyes.DIZZY; Act.HELD -> Eyes.WIDE
-            Act.TAP, Act.PETTED, Act.EAT, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> Eyes.HAPPY; else -> blink(t)
+            Act.TAP, Act.PETTED, Act.EAT, in SHOWING -> Eyes.HAPPY; else -> blink(t)
         }
         val y = when { asleep -> 0.25f; act == Act.HELD -> 0.46f; else -> 0.35f + (if (moving) abs(sin(p)) * 0.035f else sin(t * 2.2f) * 0.006f) }
         when (act) { Act.PETTED -> r.turnZ(sin(t * 5f) * 5f); Act.DIZZY -> r.turnZ(sin(t * 7f) * 9f); Act.HELD -> r.turnZ(sin(t * 5f) * 6f); else -> if (moving) r.turnZ(sin(p) * 3f) }
@@ -417,7 +448,9 @@ object Models {
             val ph = if (moving) sin(p + i * 2.1f + if (k > 0) PI.toFloat() else 0f) else 0f
             val spread = -0.17f + i * 0.13f
             val foot = if (act == Act.HELD) 0.12f + sin(t * 9f + i) * 0.03f else 0.02f + max(0f, ph) * 0.08f
-            r.string(48, { 0.050f - 0.030f * it }, { if (it > 30) shade(c.base, 0.82f) else c.base }) { u ->
+            r.string(20, { 0.047f - 0.014f * it }, { if (it > 13) shade(c.base, 0.82f) else c.base }) { step ->
+                // Đoạn gần bàn chân dốc hơn nên chia dày hơn, kẻo chân cua rời thành từng hạt.
+                val u = if (step < 0.3f) step * 1.45f else 0.435f + (step - 0.3f) * 0.8071f
                 Triple(k * (0.28f + 0.22f * sin(u * 1.9f) + ph * 0.05f * u), y + 0.02f + (foot - y) * u * u + 0.10f * sin(u * PI.toFloat()), spread * (1f + 0.7f * u) - 0.03f)
             }
         }
@@ -429,7 +462,7 @@ object Models {
             r.part(Shape.BALL, x, y + 0.025f + up * 0.225f, z * 0.29f, s, s * 0.6f, s, mix(c.accent, c.light, 0.4f))
         }
         // Miệng cười.
-        r.string(41, { 0.0125f }, { c.ink }) { u ->
+        r.string(25, { 0.0125f }, { c.ink }) { u ->
             val a = (u - 0.5f) * 2f
             val x = a * 0.19f; val h = -0.075f + 0.065f * a * a
             // Bám theo mặt cong của mai và bụng, chỗ nào nhô ra hơn thì lấy.
@@ -457,14 +490,14 @@ object Models {
         for (k in intArrayOf(-1, 1)) {
             val raise = when (act) {
                 Act.PRESS -> sin(min(sim.actTime / 0.7f, 1f) * PI.toFloat())
-                Act.TAP, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> max(0.1f, raise(sim, k))
+                Act.TAP, in SHOWING -> max(0.1f, raise(sim, k))
                 Act.HELD -> 0.55f + sin(t * 12f + k) * 0.15f
                 Act.EAT -> 0.25f + 0.25f * sin(t * 9f + k * 1.6f)
                 Act.PETTED -> 0.35f
                 Act.WALK, Act.POUNCE -> 0.42f + 0.1f * sin(p + k)
                 else -> 0.03f * sin(t * 2f + k)
             }
-            val snap = when (act) { Act.TAP, Act.PRESS, Act.EAT, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> 14f + 14f * sin(t * 22f); Act.SLEEP -> 4f; else -> 17f + 5f * sin(t * 2.4f + k) }
+            val snap = when (act) { Act.TAP, Act.PRESS, Act.EAT, in SHOWING -> 14f + 14f * sin(t * 22f); Act.SLEEP -> 4f; else -> 17f + 5f * sin(t * 2.4f + k) }
             val cx = k * (0.36f + raise * 0.10f); val cy = (if (asleep) 0.19f else 0.21f) + raise * 0.52f; val cz = 0.31f - raise * 0.08f
             r.string(9, { 0.056f }, { c.base }) { u ->
                 Triple(k * 0.29f + (cx - k * 0.29f) * u + k * 0.07f * sin(u * 3.1f), y - 0.02f + (cy - y + 0.02f) * u, 0.13f + (cz - 0.13f) * u)
@@ -475,7 +508,7 @@ object Models {
                 part(Shape.BALL, 0f, 0f, 0f, 0.145f, 0.160f, 0.110f, c.base, Skin.SOFT, under = c.accent, dx = -k * 0.4f, dy = -0.7f, dz = 0.6f, cut = 0.45f, gloss = 0.13f)
                 for (f in intArrayOf(-1, 1)) group {
                     move(f * 0.062f, -0.090f, 0f); turnZ(f * snap)
-                    string(26, { (if (f == k) 0.082f else 0.066f) * (1f - 0.80f * it * it) }, { if (it > 14) c.light else if (it > 7) mix(c.accent, c.light, 0.5f) else c.accent }) { u ->
+                    string(14, { (if (f == k) 0.082f else 0.066f) * (1f - 0.80f * it * it) }, { if (it > 7) c.light else if (it > 3) mix(c.accent, c.light, 0.5f) else c.accent }) { u ->
                         Triple(f * 0.062f * sin(u * PI.toFloat()), -0.185f * u, 0f)
                     }
                 }
@@ -495,7 +528,7 @@ object Models {
         val flying = !duck && !hen && fast > 0.28f || act == Act.PRESS
         val eyes = when (act) {
             Act.SLEEP -> Eyes.CLOSED; Act.DIZZY -> Eyes.DIZZY; Act.HELD -> Eyes.WIDE
-            Act.TAP, Act.PETTED, Act.EAT, Act.WAVE, Act.DANCE, Act.JUMP, Act.FLIP, Act.SPIN -> Eyes.HAPPY; else -> blink(t)
+            Act.TAP, Act.PETTED, Act.EAT, in SHOWING -> Eyes.HAPPY; else -> blink(t)
         }
         val asleep = act == Act.SLEEP
         val hop = if (moving && !duck && !hen && !flying) abs(sin(p)) * 0.10f else 0f
@@ -559,11 +592,11 @@ object Models {
             // Chỏm lông trên đầu.
             else for (q in -1..1) group { move(q * 0.018f, 0.235f, -0.01f); turnZ(q * -26f); turnX(-22f + sin(t * 3f) * 5f); part(Shape.BALL, 0f, 0.055f, 0f, 0.022f, if (duck) 0.062f else 0.085f, 0.022f, face) }
             if (duck) {
-                val open = when (act) { Act.TAP, Act.WAVE, Act.DANCE, Act.HELD -> 9f + 9f * sin(t * 20f); Act.EAT -> 8f * dip; else -> 1.5f }
+                val open = when (act) { Act.TAP, Act.WAVE, Act.DANCE, Act.LAUGH, Act.HELD -> 9f + 9f * sin(t * 20f); Act.EAT -> 8f * dip; else -> 1.5f }
                 group { move(0f, -0.045f, 0.215f); turnX(open); part(Shape.BALL, 0f, -0.018f, 0.070f, 0.085f, 0.022f, 0.105f, shade(c.accent, 0.85f)) }
                 group { move(0f, -0.030f, 0.215f); turnX(-open * 0.5f); part(Shape.BALL, 0f, 0f, 0.075f, 0.105f, 0.032f, 0.125f, c.accent, gloss = 0.14f); part(Shape.BALL, 0f, 0.022f, 0.035f, 0.055f, 0.034f, 0.07f, c.accent, gloss = 0.14f) }
             } else {
-                val open = when (act) { Act.TAP, Act.WAVE, Act.DANCE, Act.HELD -> 12f + 12f * sin(t * 24f); Act.EAT -> 12f * dip; else -> 0f }
+                val open = when (act) { Act.TAP, Act.WAVE, Act.DANCE, Act.LAUGH, Act.HELD -> 12f + 12f * sin(t * 24f); Act.EAT -> 12f * dip; else -> 0f }
                 group { move(0f, -0.045f, 0.215f); turnX(96f + open); part(Shape.CONE, 0f, 0.045f, 0f, 0.042f, 0.06f, 0.026f, shade(c.accent, 0.82f)) }
                 group { move(0f, -0.025f, 0.225f); turnX(88f - open * 0.4f); part(Shape.CONE, 0f, 0.05f, 0f, 0.052f, 0.08f, 0.036f, c.accent, gloss = 0.14f) }
             }
@@ -744,6 +777,14 @@ object Models {
             LureKind.MELON -> {
                 r.group { turnX(80f); part(Shape.TUBE, 0f, 0f, 0f, 0.33f, 0.06f, 0.33f, 0xFFEF5A5F.toInt(), Skin.MELON, 0xFF4E9A51.toInt()) }
                 for (i in 0..5) { val a = i * 1.047f; r.part(Shape.BALL, sin(a) * 0.14f, cos(a) * 0.14f + 0.01f, 0.062f, 0.016f, 0.026f, 0.012f, DARK) }
+            }
+            LureKind.CHEESE -> {
+                // Miếng phô mai hình nêm, có lỗ tròn.
+                val yellow = 0xFFFFC83A.toInt()
+                r.turnY(-24f)
+                r.group { turnX(-90f); part(Shape.ROOF, 0f, 0f, 0f, 0.27f, 0.27f, 0.13f, yellow, under = 0xFFFFE28A.toInt(), dy = 1f, cut = 0.9f) }
+                for ((x, y, q) in listOf(Triple(-0.14f, 0.03f, 0.046f), Triple(0.03f, -0.05f, 0.036f), Triple(0.16f, 0.045f, 0.040f))) r.part(Shape.BALL, x, y, 0.265f, q, q, 0.012f, 0xFFE09A1C.toInt(), gloss = 0f)
+                for ((x, z, q) in listOf(Triple(0.03f, 0.10f, 0.050f), Triple(-0.06f, -0.03f, 0.034f), Triple(0.13f, 0.17f, 0.030f))) r.part(Shape.BALL, x, 0.128f, z, q, 0.012f, q, 0xFFE09A1C.toInt(), gloss = 0f)
             }
             LureKind.WORM -> {
                 val pink = 0xFFF58FA8.toInt()

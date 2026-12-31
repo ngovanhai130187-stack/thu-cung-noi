@@ -67,6 +67,7 @@ class Chatter(private val random: Random = Random.Default) {
             Species.BIRD -> "Chíp chíp"
             Species.CHICKEN -> "Cục tác"
             Species.RABBIT -> "Chụt chụt"
+            Species.MOUSE -> "Chít chít"
         }
 
         fun sky(code: Int) = when (code) {

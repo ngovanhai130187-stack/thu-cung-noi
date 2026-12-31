@@ -20,6 +20,25 @@ class ModelsTest {
         for (h in House.entries) for (g in 0..6) scenes += Models.house(h, g, 2f)
         scenes += Models.toy(Toy.BALL, 1f); scenes += Models.toy(Toy.YARN, 1f)
         scenes.forEach { a -> assertTrue(a.isNotEmpty() && a.size % Rig.STRIDE == 0 && a.all { it.isFinite() }) }
-        Shape.entries.forEach { m -> val d = Meshes.build(m); assertTrue(d.size % 18 == 0 && d.all { it.isFinite() }) }
+        for (m in Shape.entries) for (level in 0 until Meshes.LEVELS) {
+            val d = Meshes.build(m, level)
+            assertTrue(d.data.size % 6 == 0 && d.data.all { it.isFinite() } && d.index.isNotEmpty() && d.index.size % 3 == 0 && d.index.all { it in 0 until d.data.size / 6 })
+        }
+    }
+
+    /** Khối nhỏ dùng lưới thưa, nếu không thì máy nóng. */
+    @Test fun smallPartsUseFewTriangles() {
+        fun cost(s: Shape, level: Int) = Meshes.build(s, level).index.size
+        assertTrue(cost(Shape.BALL, 1) * 3 < cost(Shape.BALL, 0) && cost(Shape.BALL, 2) * 8 < cost(Shape.BALL, 0))
+        assertTrue(Meshes.level(60f) == 0 && Meshes.level(15f) == 1 && Meshes.level(4f) == 2)
+        for (s in Species.entries) {
+            val w = World(Random(1)); w.setBounds(0f, 0f, 400f, 800f); w.setFlock(listOf(s))
+            val a = Models.pet(w.pets[0], s.coats[0]); var triangles = 0
+            for (o in a.indices step Rig.STRIDE) {
+                fun len(k: Int) = kotlin.math.sqrt(a[o + k] * a[o + k] + a[o + k + 1] * a[o + k + 1] + a[o + k + 2] * a[o + k + 2])
+                triangles += Meshes.build(Shape.entries[a[o + 30].toInt()], Meshes.level(maxOf(len(0), len(4), len(8)) * 190f)).index.size / 3
+            }
+            assertTrue("$s $triangles", a.size / Rig.STRIDE < 260 && triangles < 45_000)
+        }
     }
 }

@@ -20,12 +20,13 @@ enum class Energy(val label: String, val restMin: Float, val restMax: Float) {
 
 enum class PetEvent { CALL, PURR, DIZZY }
 
-enum class LureKind { FISH, BONE, MELON, CARROT, COOKIE, WORM, BUTTERFLY }
+enum class LureKind { FISH, BONE, MELON, CARROT, COOKIE, CHEESE, WORM, BUTTERFLY }
 
 /** Thời tiết riêng của từng con, hiện quanh nó khi máy rảnh. */
 enum class Weather(val label: String) { NONE("Không"), LEAVES("Lá rơi"), WIND("Gió"), RAIN("Mưa") }
 
-class Lure(val kind: LureKind, var x: Float, var y: Float) {
+/** [guests] là những con được mời ăn theo lời người dùng; null là con nào cũng được. */
+class Lure(val kind: LureKind, var x: Float, var y: Float, val guests: List<PetSim>? = null) {
     var age = 0f
     var eaten = 0f
     /** Quãng đường bướm đã bay dọc mép màn hình. */
@@ -79,6 +80,8 @@ class World(
 
     var lure: Lure? = null; private set
     private var lureIn = 0f
+    /** Đã thả mấy món kể từ lần chạm gần nhất. */
+    private var lures = 0
     var errand: Errand? = null; private set
     /** Con đang đứng lại nghe người dùng gọi tên ứng dụng. */
     var listener: PetSim? = null; private set
@@ -88,7 +91,8 @@ class World(
     val weather: Float get() {
         val t = sinceTouch - IDLE_AFTER
         if (t <= 0f || errand != null || listener != null) return 0f
-        val p = t % WEATHER_CYCLE
+        // Máy để yên lâu, như lúc đọc báo hay xem phim, thì hiện thưa hẳn cho đỡ nóng máy.
+        val p = if (t < 3 * WEATHER_CYCLE) t % WEATHER_CYCLE else t % LONG_CYCLE
         return minOf(p, WEATHER_SPELL - p, 1f).coerceAtLeast(0f)
     }
 
@@ -96,8 +100,18 @@ class World(
     val inside get() = pets.count { it.act == Act.INSIDE }
     /** Đang có thứ chuyển động nên cần vẽ mượt. */
     val busy get() = pets.any { it.busy } || toyMoving || toyHeld || lure?.flies == true || errand != null
-    /** Có con đang mang thời tiết hay lốt biến hình cần vẽ đều. */
-    val lively get() = pets.any { it.lively }
+    /** Nhịp chung của cả đàn, theo thứ động nhiều nhất. [weather] cho biết con nào đang có thời tiết. */
+    fun frameMs(weather: (PetSim) -> Boolean): Long {
+        val own = when {
+            toyHeld || errand != null -> 16L
+            toyMoving || lure?.flies == true -> 33L
+            lure != null -> 66L
+            toy == Toy.LASER -> 100L
+            inside > 0 -> 200L
+            else -> 1000L
+        }
+        return minOf(own, pets.minOfOrNull { it.frameMs(weather(it)) } ?: 1000L)
+    }
 
     fun setFlock(species: List<Species>) {
         if (species == pets.map { it.species }) return
@@ -184,12 +198,23 @@ class World(
 
     fun perform(cast: List<PetSim>, trick: Trick, times: Int) {
         lure = null; listener = null
+        if (trick == Trick.EAT) cast.firstOrNull()?.let { p ->
+            // Bày món ruột ngay cạnh con được gọi, phía còn rộng chỗ; chỉ những con được mời mới ăn.
+            p.comeOut()
+            val side = if (p.x > (left + right) / 2) -1 else 1
+            lure = Lure(p.species.treat, clampX(p.x + side * size * 1.6f, size), clampY(p.y, size), cast)
+        }
         cast.filter { errand?.runner !== it }.forEachIndexed { i, p -> p.perform(trick, times, i, cast.size) }
     }
 
     /** Chỗ đứng khi được gọi lại: giữa màn hình, cả đàn thì dàn hàng ngang. */
     internal fun meet(place: Int, of: Int): Pair<Float, Float> =
         clampX(left + (right - left) * (place + 0.5f) / of, size / 2) to clampY(top + (bottom - top) * 0.5f + (place % 2) * size * 0.6f, size / 2)
+
+    /** Chạy chéo qua chéo lại từ dưới lên rồi về chỗ nghỉ. */
+    internal fun zigzag(p: PetSim, place: Int): List<Pair<Float, Float>> =
+        (0..5).map { i -> clampX(if ((i + place) % 2 == 0) left else right, size / 2) to clampY(bottom - (bottom - top) * i / 5f, size / 2) } +
+            (slotX(pets.indexOf(p)) to bottom - size / 2)
 
     /** [n] vòng quanh mép màn hình rồi về chỗ nghỉ. */
     internal fun lap(p: PetSim, n: Int): List<Pair<Float, Float>> {
@@ -203,8 +228,8 @@ class World(
 
     /** Có chạm trên màn hình; Android chỉ cho biết lúc nào, không cho biết ở đâu. Đồ dụ biến mất ngay. */
     fun screenTouched() {
-        sinceTouch = 0f
-        if (lure != null) { lure = null; pets.forEach { it.settle() } }
+        sinceTouch = 0f; lures = 0; lureIn = minOf(lureIn, 20f)
+        if (lure != null && lure?.guests == null) { lure = null; pets.forEach { it.settle() } }
     }
 
     fun heardVolume() { pets.firstOrNull { it.act != Act.INSIDE }?.perkUp() }
@@ -244,7 +269,7 @@ class World(
     // ---- Theo thời gian ----
 
     fun step(dtRaw: Float) {
-        val dt = dtRaw.coerceIn(0f, 0.2f)
+        val dt = dtRaw.coerceIn(0f, 0.5f)
         clock += dt; sinceTouch += dt
         // Màn nghe bị đóng bất thường thì con vật cũng không đứng chờ mãi.
         if (listener != null) { listenFor -= dt; if (listenFor <= 0f) listener = null }
@@ -281,7 +306,8 @@ class World(
 
     private fun dropLure() {
         lure = null
-        lureIn = 12f + random.nextFloat() * 18f
+        // Món đầu hiện sau 5 giây; để máy yên lâu thì thả thưa dần cho cả đàn được nghỉ.
+        lureIn = if (++lures < 3) 25f + random.nextFloat() * 20f else 150f + random.nextFloat() * 90f
     }
 
     internal fun spawnLure(kind: LureKind? = null) {
@@ -354,8 +380,9 @@ class World(
         const val TOY_R = 16f
         /** Không chạm bao lâu thì thả đồ dụ và đổi thời tiết. */
         const val IDLE_AFTER = 5f
-        const val WEATHER_SPELL = 20f
+        const val WEATHER_SPELL = 15f
         private const val WEATHER_CYCLE = 45f
+        private const val LONG_CYCLE = 180f
         private const val LISTEN_LIMIT = 45f
         private const val EAT_TIME = 3f
         private const val BUTTERFLY_SPEED = 190f

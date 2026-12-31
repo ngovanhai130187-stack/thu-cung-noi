@@ -16,8 +16,8 @@ class SceneView(context: Context, private val gapMs: Long, quality: Float = 0.75
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(now: Long) {
             if (start == 0L) start = now
-            if (width > 0 && now - drawnAt >= gapMs * 1_000_000) { drawnAt = now; show(scene(width.toFloat(), height.toFloat(), (now - start) / 1e9f)) }
-            Choreographer.getInstance().postFrameCallbackDelayed(this, gapMs / 2)
+            if (width > 0 && now - drawnAt >= (gapMs - 6) * 1_000_000) { drawnAt = now; show(scene(width.toFloat(), height.toFloat(), (now - start) / 1e9f)) }
+            Choreographer.getInstance().postFrameCallbackDelayed(this, (gapMs - 8).coerceAtLeast(1))
         }
     }
 

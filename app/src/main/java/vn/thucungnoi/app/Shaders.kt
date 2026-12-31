@@ -2,20 +2,21 @@ package vn.thucungnoi.app
 
 /** GLSL ES 1.00, chạy trên mọi máy có OpenGL ES 2.0. */
 object Shaders {
+    // uPart là nguyên một khối của [Rig]: 4 cột ma trận, rồi màu, hoa văn và độ bóng. Gửi một lần cho mỗi khối.
     const val VERTEX = """
 attribute vec3 aP;
 attribute vec3 aN;
-uniform mat4 uModel;
 uniform mat4 uView;
-uniform vec3 uInv;
+uniform highp vec4 uPart[8];
 varying vec3 vN;
 varying vec3 vL;
 varying vec3 vW;
 void main() {
-  vec4 w = uModel * vec4(aP, 1.0);
+  vec4 w = uPart[0] * aP.x + uPart[1] * aP.y + uPart[2] * aP.z + uPart[3];
   vW = w.xyz;
   vL = aP;
-  vN = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * (aN * uInv);
+  vec3 a = uPart[0].xyz; vec3 b = uPart[1].xyz; vec3 c = uPart[2].xyz;
+  vN = a * (aN.x / max(dot(a, a), 1e-9)) + b * (aN.y / max(dot(b, b), 1e-9)) + c * (aN.z / max(dot(c, c), 1e-9));
   gl_Position = uView * w;
 }
 """
@@ -27,12 +28,7 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-uniform vec3 uBase;
-uniform vec3 uUnder;
-uniform vec3 uAccent;
-uniform vec4 uMask;
-uniform float uSkin;
-uniform float uGloss;
+uniform highp vec4 uPart[8];
 uniform vec3 uEye;
 varying vec3 vN;
 varying vec3 vL;
@@ -42,6 +38,12 @@ float blob(vec3 d, vec3 at, float c) { return smoothstep(c - 0.04, c + 0.04, dot
 
 void main() {
   if (vW.y < 0.0) discard;
+  vec3 uBase = uPart[4].xyz;
+  vec3 uUnder = vec3(uPart[4].w, uPart[5].xy);
+  vec3 uAccent = vec3(uPart[5].zw, uPart[6].x);
+  vec4 uMask = vec4(uPart[6].yzw, uPart[7].x);
+  float uSkin = uPart[7].y;
+  float uGloss = uPart[7].w;
   vec3 L = vL;
   vec3 d = normalize(vL + vec3(0.0001));
   if (uSkin > 6.5 && uSkin < 7.5) {
@@ -98,16 +100,24 @@ void main() {
 """
 }
 
-/** Lưới tam giác của các khối, gồm vị trí và pháp tuyến xen kẽ (6 số mỗi đỉnh). */
+/** Lưới của một khối: [data] có 6 số mỗi đỉnh (vị trí, pháp tuyến), [index] nối các đỉnh thành tam giác. */
+class Mesh(val data: FloatArray, val index: ShortArray)
+
 object Meshes {
-    fun build(shape: Shape): FloatArray = when (shape) {
-        Shape.BALL -> lathe(18, 28) { t -> val a = Math.PI * t; floatArrayOf(kotlin.math.sin(a).toFloat(), kotlin.math.cos(a).toFloat()) }
+    /** Số mức chi tiết: 0 mịn nhất, dùng cho khối to trên màn hình. */
+    const val LEVELS = 3
+
+    /** Khối càng nhỏ trên màn hình thì càng ít tam giác, mắt không phân biệt được. [radius] tính bằng điểm ảnh. */
+    fun level(radius: Float) = if (radius > 28f) 0 else if (radius > 9f) 1 else 2
+
+    fun build(shape: Shape, level: Int = 0): Mesh = when (shape) {
+        Shape.BALL -> lathe(ROWS[level], COLS[level]) { t -> val a = Math.PI * t; floatArrayOf(kotlin.math.sin(a).toFloat(), kotlin.math.cos(a).toFloat()) }
         // Nón đầu tròn, dùng cho tai và mỏ.
-        Shape.CONE -> lathe(14, 24) { t ->
+        Shape.CONE -> lathe(if (level == 0) 15 else if (level == 1) 10 else 5, COLS[level]) { t ->
             if (t < 0.4f) { val a = Math.PI / 2 * (t / 0.4); floatArrayOf((0.2 * kotlin.math.sin(a)).toFloat(), (0.8 + 0.2 * kotlin.math.cos(a)).toFloat()) }
             else { val u = (t - 0.4f) / 0.6f; floatArrayOf(0.2f + 0.8f * u, 0.8f - 1.8f * u) }
         }
-        Shape.TUBE -> lathe(12, 28) { t ->
+        Shape.TUBE -> lathe(if (level == 0) 12 else 8, COLS[level]) { t ->
             when {
                 t < 0.25f -> floatArrayOf(t / 0.25f * 0.86f, 1f)
                 t < 0.4f -> { val a = Math.PI / 2 * ((t - 0.25) / 0.15); floatArrayOf((0.86 + 0.14 * kotlin.math.sin(a)).toFloat(), (0.86 + 0.14 * kotlin.math.cos(a)).toFloat()) }
@@ -126,51 +136,61 @@ object Meshes {
             q(-1, -1, -1, 1, -1, -1, 1, -1, 1, -1, -1, 1),
         ))
         Shape.DISC -> {
-            val out = ArrayList<Float>()
-            for (j in 0 until 28) for (p in listOf(null, j, j + 1)) {
-                val a = 2 * Math.PI * (p ?: 0) / 28
-                out += if (p == null) 0f else kotlin.math.sin(a).toFloat(); out += 0f
-                out += if (p == null) 0f else kotlin.math.cos(a).toFloat(); out += 0f; out += 1f; out += 0f
+            val n = COLS[level]
+            val data = FloatArray((n + 1) * 6)
+            for (j in 0..n) {
+                val a = 2 * Math.PI * j / n
+                if (j < n) { data[j * 6] = kotlin.math.sin(a).toFloat(); data[j * 6 + 2] = kotlin.math.cos(a).toFloat() }
+                data[j * 6 + 4] = 1f
             }
-            out.toFloatArray()
+            Mesh(data, ShortArray(n * 3) { k -> when (k % 3) { 0 -> n; 1 -> k / 3; else -> (k / 3 + 1) % n }.toShort() })
         }
     }
 
+    private val ROWS = intArrayOf(18, 10, 6)
+    private val COLS = intArrayOf(28, 16, 10)
+
     /** Xoay một đường nghiêng (bán kính, độ cao) quanh trục y. */
-    private fun lathe(rows: Int, cols: Int, profile: (Float) -> FloatArray): FloatArray {
+    private fun lathe(rows: Int, cols: Int, profile: (Float) -> FloatArray): Mesh {
         val p = Array(rows + 1) { profile(it / rows.toFloat()) }
-        fun normal(i: Int): FloatArray {
-            val a = p[maxOf(0, i - 1)]; val b = p[minOf(rows, i + 1)]
-            val nr = a[1] - b[1]; val ny = b[0] - a[0]
-            val l = kotlin.math.hypot(nr, ny).coerceAtLeast(1e-6f)
-            return if (i == 0) floatArrayOf(0f, 1f) else floatArrayOf(nr / l, ny / l)
-        }
-        val out = ArrayList<Float>(rows * cols * 36)
-        for (i in 0 until rows) for (j in 0 until cols) {
-            for ((r, c) in listOf(i to j, i + 1 to j, i + 1 to j + 1, i to j, i + 1 to j + 1, i to j + 1)) {
-                val a = 2 * Math.PI * c / cols; val s = kotlin.math.sin(a).toFloat(); val k = kotlin.math.cos(a).toFloat()
-                val n = normal(r)
-                out += p[r][0] * s; out += p[r][1]; out += p[r][0] * k
-                out += n[0] * s; out += n[1]; out += n[0] * k
+        val data = FloatArray((rows + 1) * (cols + 1) * 6)
+        var o = 0
+        for (r in 0..rows) {
+            val a = p[maxOf(0, r - 1)]; val b = p[minOf(rows, r + 1)]
+            val l = kotlin.math.hypot(a[1] - b[1], b[0] - a[0]).coerceAtLeast(1e-6f)
+            val nr = if (r == 0) 0f else (a[1] - b[1]) / l; val ny = if (r == 0) 1f else (b[0] - a[0]) / l
+            for (c in 0..cols) {
+                val w = 2 * Math.PI * c / cols; val s = kotlin.math.sin(w).toFloat(); val k = kotlin.math.cos(w).toFloat()
+                data[o++] = p[r][0] * s; data[o++] = p[r][1]; data[o++] = p[r][0] * k
+                data[o++] = nr * s; data[o++] = ny; data[o++] = nr * k
             }
         }
-        return out.toFloatArray()
+        val index = ArrayList<Short>(rows * cols * 6)
+        fun at(r: Int, c: Int) = (r * (cols + 1) + c).toShort()
+        for (r in 0 until rows) for (c in 0 until cols) {
+            // Ở hai cực, một nửa số tam giác bị dẹt thành đoạn thẳng nên bỏ đi.
+            if (p[r + 1][0] > 1e-4f) { index += at(r, c); index += at(r + 1, c); index += at(r + 1, c + 1) }
+            if (p[r][0] > 1e-4f) { index += at(r, c); index += at(r + 1, c + 1); index += at(r, c + 1) }
+        }
+        return Mesh(data, index.toShortArray())
     }
 
     private fun q(vararg v: Int) = FloatArray(12) { v[it].toFloat() }
 
-    private fun flat(quads: List<FloatArray>): FloatArray {
+    private fun flat(quads: List<FloatArray>): Mesh {
         val out = ArrayList<Float>()
         for (f in quads) {
             val ux = f[3] - f[0]; val uy = f[4] - f[1]; val uz = f[5] - f[2]
             val vx = f[6] - f[0]; val vy = f[7] - f[1]; val vz = f[8] - f[2]
             val nx = uy * vz - uz * vy; val ny = uz * vx - ux * vz; val nz = ux * vy - uy * vx
             val l = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
-            for (i in intArrayOf(0, 1, 2, 0, 2, 3)) {
+            for (i in 0..3) {
                 out += f[i * 3]; out += f[i * 3 + 1]; out += f[i * 3 + 2]
                 out += nx / l; out += ny / l; out += nz / l
             }
         }
-        return out.toFloatArray()
+        return Mesh(out.toFloatArray(), ShortArray(quads.size * 6) { (it / 6 * 4 + CORNERS[it % 6]).toShort() })
     }
+
+    private val CORNERS = intArrayOf(0, 1, 2, 0, 2, 3)
 }

@@ -55,6 +55,17 @@ class PetSimTest {
         s.run(1f); assertTrue(s.pets.all { it.act == Act.SIT })
     }
 
+    /** Máy để yên lâu thì cả đàn phải được nghỉ phần lớn thời gian, vẽ thưa, để máy không nóng. */
+    @Test fun drawsLittleWhenThePhoneIsLeftAlone() {
+        val s = world(Species.CAT, Species.DOG, Species.CRAB); s.lureOn = true; s.energy = Energy.NORMAL; s.chooseHouse(House.BARN)
+        var frames = 0; var t = 0f
+        while (t < 1200f) { val ms = s.frameMs { s.weather > 0f }; s.step(ms / 1000f); t += ms / 1000f; frames++ }
+        assertTrue("${frames / t} hình mỗi giây", frames / t < 15f)
+        s.screenTouched(); s.setFlock(listOf(Species.CAT)); s.pets[0].comeOut(); s.run(1f)
+        assertTrue(s.frameMs { false } == 100L)
+        s.pets[0].hold(100f, 100f); assertEquals(16L, s.frameMs { false })
+    }
+
     @Test fun petsRunToFoodAndFinishIt() {
         val s = world(Species.CAT, Species.DOG); s.spawnLure(LureKind.FISH)
         var ate = false

@@ -29,6 +29,29 @@ class TricksTest {
         assertEquals(Trick.SANTA, trick("thành ông già Noel")); assertEquals(Trick.JUMP, trick("nhảy lên")); assertEquals(Trick.COME, trick("lại đây nào")); assertEquals(Trick.SPIN, trick("quay vòng vòng"))
     }
 
+    @Test fun understandsOtherWaysToAskForTheNewTricks() {
+        for ((s, t) in listOf("hoan hô nào" to Trick.CLAP, "lăn hai vòng" to Trick.ROLL, "cười đi" to Trick.LAUGH, "trốn tìm" to Trick.HIDE, "biến mất đi" to Trick.HIDE, "bay cao lên" to Trick.FLY, "cúi đầu chào" to Trick.BOW,
+            "lắc hông" to Trick.SWAY, "tập gym đi" to Trick.GYM, "ăn cơm đi" to Trick.EAT, "chạy dích dắc" to Trick.ZIGZAG, "chạy zigzag" to Trick.ZIGZAG, "leo lên" to Trick.UP, "đi xuống" to Trick.DOWN, "qua bên trái" to Trick.LEFT,
+            "chạy sang phải" to Trick.RIGHT, "cho sao rơi" to Trick.STARS, "hoa sen nở" to Trick.LOTUS, "bay một vòng" to Trick.LAP, "nhảy hai lần" to Trick.JUMP, "thả bóng bay" to Trick.BALLOONS)) assertEquals(s, t, trick(s))
+        assertEquals(2, (hear("lăn hai vòng") as Command.Do).times)
+        for (s in listOf("đám cưới", "cuối tuần", "hình tròn", "chỗ ẩn nấp ở đâu", "tại sao", "làm sao đây", "bên này", "con trai", "chăn đi", "lần đi trước", "món ăn")) assertNull(s, trick(s))
+    }
+
+    @Test fun onlyTheInvitedPetEatsAndItsFoodStaysWhenTouched() {
+        val w = world(Species.MOUSE, Species.CAT); w.pets[1].placeAt(60f, 300f)
+        w.perform(listOf(w.pets[0]), Trick.EAT, 1); assertEquals(LureKind.CHEESE, w.lure!!.kind)
+        var ate = false
+        w.run(12f) { w.screenTouched(); ate = ate || w.pets[0].act == Act.EAT; assertTrue(w.pets[1].act != Act.EAT && w.pets[1].act != Act.WALK) }
+        assertTrue(ate); assertNull(w.lure)
+    }
+
+    @Test fun goesWhereItIsTold() {
+        for ((t, ok) in listOf<Pair<Trick, (PetSim) -> Boolean>>(Trick.UP to { it.y < 90f }, Trick.DOWN to { it.y > 730f }, Trick.LEFT to { it.x < 70f }, Trick.RIGHT to { it.x > 330f })) {
+            val w = world(Species.MOUSE); w.pets[0].placeAt(200f, 400f); w.perform(w.pets.toList(), t, 1)
+            w.run(6f) { w.screenTouched() }; assertTrue("$t ${w.pets[0].x} ${w.pets[0].y}", ok(w.pets[0]))
+        }
+    }
+
     @Test fun countsAndCallsEveryone() {
         fun c(s: String) = hear(s) as Command.Do
         assertEquals(2, c("chạy hai vòng").times); assertEquals(3, c("nhảy 3 cái").times); assertEquals(1, c("xoay một vòng").times); assertEquals(Trick.MOST, c("chạy 100 vòng").times)

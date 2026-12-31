@@ -10,6 +10,7 @@ object WakeWord {
     /** Cách gọi khác theo vùng miền, và cách máy hay nghe tên nước ngoài. */
     private val NICKNAMES = mapOf(
         Species.PIG to listOf("heo"), Species.DOG to listOf("cún", "cún con"), Species.CAPYBARA to listOf("ca pi ba ra", "ca py ba ra", "ca pi", "capi", "capy", "chuột lang"),
+        Species.MOUSE to listOf("chuột nhắt", "chuột con", "chuột tí"),
     )
     private val HERD = listOf("cả đàn", "cả lũ", "cả bầy", "cả bọn").map { it.split(' ').map(AppMatcher::plain) }
 

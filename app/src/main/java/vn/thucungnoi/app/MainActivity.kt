@@ -217,7 +217,7 @@ private fun SettingsScreen(
     val saver = LocalContext.current.getSystemService(PowerManager::class.java).isPowerSaveMode
     Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize().background(sky(night))) {
         val show = (preview ?: season)?.show
-        AndroidView({ SceneView(it, if (saver) 1000L else 50L) }, Modifier.fillMaxSize(), update = { v ->
+        AndroidView({ SceneView(it, if (saver) 1000L else 100L, 0.6f) }, Modifier.fillMaxSize(), update = { v ->
             v.scene = { w, h, t -> listOf(Placed(Scenery.sky(1f, tall(w, h), 0.62f, t, night, show), w / 2, h, w), Placed(Scenery.backdrop(tall(w, h), t, night, show), w / 2, h, w)) }
         })
         Box(Modifier.verticalScroll(scroll).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -288,7 +288,7 @@ private fun SettingsScreen(
                         var word by remember { mutableStateOf(config.keyword) }
                         OutlinedTextField(word, { word = it.take(24); onChange(config.copy(keyword = word)) }, Modifier.fillMaxWidth(), label = { Text("Từ khóa riêng (không bắt buộc)") }, singleLine = true)
                         Note("Gọi tên hoặc loài của con đang hiển thị kèm “ơi”, hay từ khóa riêng. Có thể nói liền một câu, hoặc gọi trước, đợi nó dừng lại rồi nói. Cũng hỏi được: “Mèo ơi, pin còn bao nhiêu?”")
-                        Note("Khi bật, micro nghe suốt lúc màn hình sáng nên tốn pin hơn, và một số máy kêu bíp mỗi lượt nghe. Lời nói do dịch vụ giọng nói của máy xử lý. Tự tạm dừng khi có cuộc gọi, nhạc hoặc phim.")
+                        Note("Khi bật, micro canh tiếng nói suốt lúc màn hình sáng nên tốn thêm ít pin. Có người nói thì mới gọi dịch vụ giọng nói của máy; không lưu lại âm thanh. Tự tạm dừng khi có cuộc gọi, nhạc hoặc phim.")
                     }
                     // Đã cho phép micro thì không cần nút nào nữa, gọi thẳng con vật.
                     if (!micAllowed) OutlinedButton(onListen) { Text("Cho phép micro") }
@@ -412,7 +412,7 @@ private fun sky(night: Boolean) = Brush.verticalGradient(
 @Composable
 private fun Festival(show: Show, label: String, onEnd: () -> Unit) {
     AndroidView(
-        { SceneView(it, 33L).apply { alpha = 0.9f; setOnTouchListener { _, _ -> onEnd(); true } } },
+        { SceneView(it, 40L, 0.6f).apply { alpha = 0.9f; setOnTouchListener { _, _ -> onEnd(); true } } },
         Modifier.fillMaxSize().semantics { contentDescription = "Xem thử cảnh $label" },
         update = { v -> v.scene = { w, h, t -> listOf(Placed(Scenery.festival(show, (t * 1.3f).coerceAtMost(1f), t + 20f, tall(w, h), true), w / 2, h, w)) } },
     )
